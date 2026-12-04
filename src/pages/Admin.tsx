@@ -112,7 +112,22 @@ type BookReadinessSource = {
   cover_url: string | null;
 };
 
-type EditState = Pick<AdminBook, "id" | "title" | "author" | "category" | "language" | "slug" | "affiliate_link"> & { overview?: string | null };
+type EditState = Pick<AdminBook, "id" | "title" | "author" | "category" | "language" | "slug" | "affiliate_link"> & {
+  overview?: string | null;
+  deep_summary?: string | null;
+  key_ideas?: string | null;
+  deep_analysis?: string | null;
+  daily_application?: string | null;
+  action_system?: string | null;
+  practice_tracker?: string | null;
+  reflection_questions?: string | null;
+  real_life_example?: string | null;
+  tagline?: string | null;
+  reading_time?: number | null;
+  rating?: number | null;
+  year?: number | null;
+  alternate_book_id?: string | null;
+};
 
 function indexReadiness(b: BookReadinessSource) {
   const missing: string[] = [];
@@ -159,6 +174,8 @@ export default function Admin() {
   const [bulkPolish, setBulkPolish] = useState<{ running: boolean; done: number; total: number; failed: number }>({ running: false, done: 0, total: 0, failed: 0 });
   const [editing, setEditing] = useState<EditState | null>(null);
   const fileInputs = useRef<Record<string, HTMLInputElement | null>>({});
+  const loadTokenRef = useRef(0);
+  const searchEffectMounted = useRef(false);
 
   
 
@@ -168,23 +185,29 @@ export default function Admin() {
       outcome: isAdmin ? 'allowed' : 'denied', reason: isAdmin ? 'admin_role' : 'missing_admin_role' });
   }, [user, loading, isAdmin]);
 
-  const loadBooks = async () => {
+  const loadBooks = async (searchTerm = "") => {
     // Keep the admin portal fast: the lightweight view exposes only catalog
     // metadata + readiness booleans instead of downloading long book content
     // (overview/deep analysis/key ideas) for all 3,000+ books.
+    // When a search term is given, it is sent to the server (`q`) so books
+    // beyond the loaded pages are findable; the compat layer now pages by
+    // offset with no 2,000-book cap.
+    const token = ++loadTokenRef.current;
     setCatalogLoading(true);
     setCatalogError(null);
     const pageSize = 500;
     const rows: AdminBook[] = [];
 
     for (let from = 0; ; from += pageSize) {
-      const { data, error } = await supabase
+      const query = supabase
         .from("admin_book_catalog")
         .select("id,title,author,category,language,is_draft,cover_url,status,slug,affiliate_link,meta_title,meta_description,seo_slug,has_overview,has_key_ideas,has_deep_analysis,has_meta_title,has_meta_description,audio_ready,created_at")
-        .order("created_at", { ascending: false })
-        .range(from, from + pageSize - 1);
+        .order("created_at", { ascending: false });
+      if (searchTerm.trim()) query.searchBooks(searchTerm.trim());
+      const { data, error } = await query.range(from, from + pageSize - 1);
 
       if (error) {
+        if (token !== loadTokenRef.current) return;
         setCatalogError(error.message);
         setAllBooks([...rows]);
         setCatalogLoading(false);
@@ -194,6 +217,7 @@ export default function Admin() {
 
       const batch = (data ?? []) as unknown as AdminBook[];
       rows.push(...batch);
+      if (token !== loadTokenRef.current) return;
       // Progressive state update: the portal becomes useful after the first
       // successful batch instead of showing zero until every page finishes.
       setAllBooks([...rows]);
@@ -201,6 +225,7 @@ export default function Admin() {
       if (batch.length < pageSize) break;
     }
 
+    if (token !== loadTokenRef.current) return;
     setCatalogLoading(false);
   };
 
@@ -221,6 +246,17 @@ export default function Admin() {
   useEffect(() => {
     if (isAdmin) loadBooks();
   }, [isAdmin]);
+
+  // Server-side search: when the admin types a title/author, re-query the
+  // server (debounced) instead of filtering only the loaded catalog, so
+  // books beyond the loaded pages are findable. Clearing the search
+  // reloads the full catalog.
+  useEffect(() => {
+    if (!isAdmin) return;
+    if (!searchEffectMounted.current) { searchEffectMounted.current = true; return; }
+    const handle = setTimeout(() => { void loadBooks(search); }, 350);
+    return () => clearTimeout(handle);
+  }, [search, isAdmin]);
 
   useEffect(() => {
     setVisibleLimit(60);
@@ -461,7 +497,7 @@ export default function Admin() {
     .filter((b) => {
       if (!search.trim()) return true;
       const q = search.toLowerCase();
-      return b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q);
+      return b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q) || (b.slug || "").toLowerCase().includes(q);
     });
 
   const draftCount = allBooks.filter((b) => b.is_draft).length;
@@ -722,7 +758,8 @@ export default function Admin() {
                     size="sm"
                     variant="outline"
                     onClick={async () => {
-                      const { data } = await supabase.from("books_admin").select("overview").eq("id", d.id).maybeSingle();
+                      const { data } = await supabase.from("books_admin").select("id,overview,deep_summary,key_ideas,deep_analysis,daily_application,action_system,practice_tracker,reflection_questions,real_life_example,tagline,reading_time,rating,year,alternate_book_id").eq("id", d.id).maybeSingle();
+                      const full = data as any;
                       setEditing({
                         id: d.id,
                         title: d.title,
@@ -731,7 +768,20 @@ export default function Admin() {
                         language: d.language,
                         slug: d.slug,
                         affiliate_link: d.affiliate_link,
-                        overview: (data as any)?.overview ?? "",
+                        overview: full?.overview ?? "",
+                        deep_summary: full?.deep_summary ?? "",
+                        key_ideas: full?.key_ideas ?? "",
+                        deep_analysis: full?.deep_analysis ?? "",
+                        daily_application: full?.daily_application ?? "",
+                        action_system: full?.action_system ?? "",
+                        practice_tracker: full?.practice_tracker ?? "",
+                        reflection_questions: full?.reflection_questions ?? "",
+                        real_life_example: full?.real_life_example ?? "",
+                        tagline: full?.tagline ?? "",
+                        reading_time: full?.reading_time ?? null,
+                        rating: full?.rating ?? null,
+                        year: full?.year ?? null,
+                        alternate_book_id: full?.alternate_book_id ?? null,
                       });
                     }}
                   >
