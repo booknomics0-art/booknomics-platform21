@@ -113,6 +113,7 @@ async function listAdminBooks(request: Request, env: AdminEnv) {
   const offset = Math.max(Number(url.searchParams.get("offset") || 0), 0);
   const status = url.searchParams.get("status");
   const draft = url.searchParams.get("is_draft");
+  const searchQuery = (url.searchParams.get("q") || "").trim().slice(0, 200);
 
   const where: string[] = [];
   const binds: any[] = [];
@@ -128,6 +129,15 @@ async function listAdminBooks(request: Request, env: AdminEnv) {
   if (draft === "true" || draft === "false") {
     where.push("b.is_draft = ?");
     binds.push(draft === "true" ? 1 : 0);
+  }
+  if (searchQuery) {
+    // Server-side title/author/slug search. The Admin portal used to load
+    // only the newest books and filter client-side, so older books were
+    // unfindable. Escape LIKE wildcards so the term is matched literally.
+    const escaped = searchQuery.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_").toLowerCase();
+    const pattern = `%${escaped}%`;
+    where.push("(LOWER(b.title) LIKE ? ESCAPE '\\' OR LOWER(b.author) LIKE ? ESCAPE '\\' OR LOWER(b.slug) LIKE ? ESCAPE '\\')");
+    binds.push(pattern, pattern, pattern);
   }
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
