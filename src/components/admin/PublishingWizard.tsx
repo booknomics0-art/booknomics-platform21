@@ -17,6 +17,21 @@ export type EditState = {
   id: string; title: string; author: string; category: string; language: string;
   slug: string; affiliate_link: string | null;
   overview?: string | null;
+  // Fields the live book page actually renders. All are mutable columns
+  // on the server save path; previously only `overview` was editable here.
+  deep_summary?: string | null;
+  key_ideas?: string | null;
+  deep_analysis?: string | null;
+  daily_application?: string | null;
+  action_system?: string | null;
+  practice_tracker?: string | null;
+  reflection_questions?: string | null;
+  real_life_example?: string | null;
+  tagline?: string | null;
+  reading_time?: number | null;
+  rating?: number | null;
+  year?: number | null;
+  alternate_book_id?: string | null;
 };
 
 const STEPS = [
@@ -108,10 +123,87 @@ export function PublishingWizard({
               placeholder="https://amzn.to/…" />
           </div>
           <div>
+            <Label>Tagline</Label>
+            <Input value={edit.tagline ?? ""}
+              onChange={(e) => setEdit({ ...edit, tagline: e.target.value || null })} />
+          </div>
+          <div>
             <Label>Premium Summary (A+)</Label>
             <Textarea value={edit.overview ?? ""}
               onChange={(e) => setEdit({ ...edit, overview: e.target.value })}
               className="min-h-[180px] font-mono text-xs" />
+          </div>
+          <div>
+            <Label>Deep Summary</Label>
+            <Textarea value={edit.deep_summary ?? ""}
+              onChange={(e) => setEdit({ ...edit, deep_summary: e.target.value })}
+              className="min-h-[180px] font-mono text-xs" />
+          </div>
+          <div>
+            <Label>Key Ideas</Label>
+            <Textarea value={edit.key_ideas ?? ""}
+              onChange={(e) => setEdit({ ...edit, key_ideas: e.target.value })}
+              className="min-h-[120px] font-mono text-xs" />
+          </div>
+          <div>
+            <Label>Deep Analysis</Label>
+            <Textarea value={edit.deep_analysis ?? ""}
+              onChange={(e) => setEdit({ ...edit, deep_analysis: e.target.value })}
+              className="min-h-[180px] font-mono text-xs" />
+          </div>
+          <div>
+            <Label>Daily Application</Label>
+            <Textarea value={edit.daily_application ?? ""}
+              onChange={(e) => setEdit({ ...edit, daily_application: e.target.value })}
+              className="min-h-[120px] font-mono text-xs" />
+          </div>
+          <div>
+            <Label>Action System</Label>
+            <Textarea value={edit.action_system ?? ""}
+              onChange={(e) => setEdit({ ...edit, action_system: e.target.value })}
+              className="min-h-[120px] font-mono text-xs" />
+          </div>
+          <div>
+            <Label>Practice Tracker</Label>
+            <Textarea value={edit.practice_tracker ?? ""}
+              onChange={(e) => setEdit({ ...edit, practice_tracker: e.target.value })}
+              className="min-h-[120px] font-mono text-xs" />
+          </div>
+          <div>
+            <Label>Reflection Questions</Label>
+            <Textarea value={edit.reflection_questions ?? ""}
+              onChange={(e) => setEdit({ ...edit, reflection_questions: e.target.value })}
+              className="min-h-[120px] font-mono text-xs" />
+          </div>
+          <div>
+            <Label>Real-life Example</Label>
+            <Textarea value={edit.real_life_example ?? ""}
+              onChange={(e) => setEdit({ ...edit, real_life_example: e.target.value })}
+              className="min-h-[120px] font-mono text-xs" />
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <div>
+              <Label>Reading Time (min)</Label>
+              <Input type="number" value={edit.reading_time ?? ""}
+                onChange={(e) => setEdit({ ...edit, reading_time: e.target.value === "" ? null : (Number.isFinite(Number(e.target.value)) ? Number(e.target.value) : null) })} />
+            </div>
+            <div>
+              <Label>Rating</Label>
+              <Input type="number" step="0.1" value={edit.rating ?? ""}
+                onChange={(e) => setEdit({ ...edit, rating: e.target.value === "" ? null : (Number.isFinite(Number(e.target.value)) ? Number(e.target.value) : null) })} />
+            </div>
+            <div>
+              <Label>Year</Label>
+              <Input type="number" value={edit.year ?? ""}
+                onChange={(e) => setEdit({ ...edit, year: e.target.value === "" ? null : (Number.isFinite(Number(e.target.value)) ? Number(e.target.value) : null) })} />
+            </div>
+          </div>
+          <div>
+            <Label>Alternate Book ID</Label>
+            <Input value={edit.alternate_book_id ?? ""}
+              onChange={(e) => setEdit({ ...edit, alternate_book_id: e.target.value || null })}
+              placeholder="UUID of the linked edition" />
+            <p className="text-xs text-muted-foreground mt-1">UUID of the linked edition in the other language (Hindi ↔ English). Leave blank if there is no linked edition yet.</p>
           </div>
           <Button onClick={saveContent} disabled={saving}>{saving ? "Saving…" : "Save Content"}</Button>
         </div>
