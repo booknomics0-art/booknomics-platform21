@@ -633,7 +633,7 @@ export default function Admin() {
                     <div className="font-medium text-destructive">Catalog load incomplete</div>
                     <div className="text-xs text-muted-foreground">{catalogError}</div>
                   </div>
-                  <Button size="sm" variant="outline" onClick={loadBooks}>Retry</Button>
+                  <Button size="sm" variant="outline" onClick={() => loadBooks(search)}>Retry</Button>
                 </div>
               </Card>
             )}
