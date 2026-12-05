@@ -110,6 +110,36 @@ jobs:
           command: preview --name migration-pr-46
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Apply secrets to existing Preview migration-pr-46
+        # Base-config secret changes apply only to Previews created after the
+        # change, so the long-lived migration-pr-46 Preview keeps the secret
+        # it was created with. `preview secret put` patches this Preview's
+        # latest deployment only and never touches production secrets. It must
+        # run after the deploy step: it needs an existing deployment, and the
+        # deploy step rebuilds the deployment env from config, so a patch made
+        # before it would not survive. --name is explicit: the default is the
+        # git branch, which is not this Preview's name.
+        shell: bash
+        run: |
+          set -euo pipefail
+          put_preview_secret() {
+            local name="$1"
+            local value="${!name:-}"
+            if [[ -z "$value" ]]; then
+              echo "Skipping optional Preview secret: $name"
+              return 0
+            fi
+            printf '%s' "$value" | npx --yes wrangler@4.136.3 preview secret put "$name" --name migration-pr-46
+          }
+          put_preview_secret GOOGLE_CLIENT_ID
+          put_preview_secret GOOGLE_CLIENT_SECRET
+          put_preview_secret GOOGLE_SEARCH_CONSOLE_API_KEY
+          put_preview_secret RAZORPAY_KEY_ID
+          put_preview_secret RAZORPAY_KEY_SECRET
+          put_preview_secret GEMINI_API_KEY
+          put_preview_secret LOVABLE_API_KEY
+          put_preview_secret XAI_API_KEY
+          put_preview_secret ELEVENLABS_API_KEY
       - name: Smoke test Preview
         shell: bash
         env:

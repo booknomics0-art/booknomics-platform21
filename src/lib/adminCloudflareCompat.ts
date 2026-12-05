@@ -60,6 +60,7 @@ class AdminQueryBuilder implements PromiseLike<CompatResult<any>> {
   private filters: Filter[] = [];
   private offset = 0;
   private maxRows = 500;
+  private searchQuery = "";
 
   constructor(private readonly table: string) {}
 
@@ -70,8 +71,14 @@ class AdminQueryBuilder implements PromiseLike<CompatResult<any>> {
   eq(column: string, value: unknown) { this.filters.push({ op: "eq", column, value }); return this; }
   neq(column: string, value: unknown) { this.filters.push({ op: "neq", column, value }); return this; }
   order(_column: string, _options?: { ascending?: boolean }) { return this; }
-  limit(count: number) { this.maxRows = Math.max(1, Math.min(Number(count) || 1, 2000)); return this; }
+  limit(count: number) { this.maxRows = Math.max(1, Math.min(Number(count) || 1, 10000)); return this; }
   range(from: number, to: number) { this.offset = Math.max(0, from); this.maxRows = Math.max(1, to - from + 1); return this; }
+
+  // Admin-compat extension (no Supabase equivalent): server-side
+  // title/author/slug search, forwarded as the `q` param on the admin
+  // books endpoint. The client-side filter in Admin.tsx still runs as
+  // a second pass over the returned rows.
+  searchBooks(query: string) { this.searchQuery = query; return this; }
 
   private filterValue(column: string, op: "eq" | "neq" = "eq") {
     return this.filters.find((filter) => filter.column === column && filter.op === op)?.value;
@@ -102,10 +109,16 @@ class AdminQueryBuilder implements PromiseLike<CompatResult<any>> {
       return projectRows(rows, this.columns);
     }
 
-    const wanted = Math.min(2000, Math.max(this.offset + this.maxRows, 500));
-    let rows = await adminListBooksPaged<any>(wanted, this.table === "admin_book_catalog" ? "catalog" : "full");
+    // Fetch exactly the requested window from the server (offset-aware)
+    // instead of re-fetching from row 0 and capping the total at 2,000.
+    // The old cap made every book beyond the newest 2,000 invisible in
+    // Admin. `searchBooks()` forwards the server-side `q` term when set.
+    let rows = await adminListBooksPaged<any>(Math.max(1, this.maxRows), this.table === "admin_book_catalog" ? "catalog" : "full", {
+      offset: this.offset,
+      q: this.searchQuery || undefined,
+    });
     rows = this.applyFilters(rows);
-    return projectRows(rows.slice(this.offset, this.offset + this.maxRows), this.columns);
+    return projectRows(rows, this.columns);
   }
 
   private async executeInsert(): Promise<any> {

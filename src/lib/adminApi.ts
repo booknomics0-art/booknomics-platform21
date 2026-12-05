@@ -9,6 +9,8 @@ export type AdminBookListParams = {
   offset?: number;
   status?: string;
   isDraft?: boolean;
+  // Server-side title/author/slug search (handled by listAdminBooks `q`).
+  q?: string;
 };
 
 function query(params: Record<string, string | number | boolean | null | undefined>) {
@@ -28,15 +30,25 @@ export async function adminListBooks<T = any>(params: AdminBookListParams = {}) 
     offset: params.offset,
     status: params.status,
     is_draft: params.isDraft,
+    q: params.q,
   })}`);
   return result.data || [];
 }
 
-export async function adminListBooksPaged<T = any>(limit = 1000, view: "catalog" | "full" = "full") {
+// Pages through the admin books endpoint starting at `options.offset`
+// (default 0). Previously this always started at offset 0 and callers
+// capped the total at 2,000, so books beyond the newest 2,000 were
+// unreachable. `q` forwards the server-side search term.
+export async function adminListBooksPaged<T = any>(
+  limit = 1000,
+  view: "catalog" | "full" = "full",
+  options: { offset?: number; q?: string } = {},
+) {
+  const startOffset = Math.max(0, Math.floor(options.offset ?? 0));
   const out: T[] = [];
-  for (let offset = 0; offset < limit; offset += 500) {
-    const pageSize = Math.min(500, limit - offset);
-    const page = await adminListBooks<T>({ view, limit: pageSize, offset });
+  for (let offset = startOffset; offset < startOffset + limit; offset += 500) {
+    const pageSize = Math.min(500, startOffset + limit - offset);
+    const page = await adminListBooks<T>({ view, limit: pageSize, offset, q: options.q });
     out.push(...page);
     if (page.length < pageSize) break;
   }

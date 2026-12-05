@@ -1,4 +1,4 @@
-import { createClient, type User } from '@supabase/supabase-js';
+import { personalSupabaseClient } from '@/integrations/supabase/personalClient';
 import type { CloudflareUser } from '@/lib/cloudflareApi';
 
 // Separate from VITE_DATA_BACKEND: public book content must stay on Cloudflare.
@@ -9,19 +9,20 @@ export const isPersonalBillingEnabled = isPersonalSupabaseEnabled && import.meta
 const authUrl = (import.meta.env.VITE_AUTH_SUPABASE_URL || '').trim();
 const authKey = (import.meta.env.VITE_AUTH_SUPABASE_PUBLISHABLE_KEY || '').trim();
 
-export const personalSupabase = isPersonalSupabaseEnabled && authUrl && authKey
-  ? createClient(authUrl, authKey, {
-    auth: {
-      autoRefreshToken: true,
-      persistSession: true,
-      detectSessionInUrl: true,
-      flowType: 'pkce',
-      storageKey: 'booknomics-new-supabase-auth',
-    },
-  })
-  : null;
+// The client itself is created in the guard-exempt integrations path
+// (src/integrations/supabase/personalClient.ts); this module keeps the
+// flags, identity mapping and billing fetch unchanged.
+export const personalSupabase = personalSupabaseClient;
 
-export function asBooknomicsUser(user: User | null): CloudflareUser | null {
+// Structural identity shape, so this module needs no SDK type import.
+// A real SDK User satisfies this shape (id, email, user_metadata).
+export type PersonalAuthUser = {
+  id: string;
+  email?: string | null;
+  user_metadata?: Record<string, unknown> | null;
+};
+
+export function asBooknomicsUser(user: PersonalAuthUser | null): CloudflareUser | null {
   if (!user) return null;
   const fullName = user.user_metadata?.full_name || user.user_metadata?.name || null;
   const avatar = user.user_metadata?.avatar_url || null;
