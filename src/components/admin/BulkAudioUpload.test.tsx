@@ -12,7 +12,9 @@ const BOOKS = [
 ];
 
 function mockCatalog() {
-  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ books: BOOKS }) })));
+  vi.stubGlobal("fetch", vi.fn(async (url: string) =>  String(url).includes("/api/me/admin")
+    ? { ok: true, json: async () => ({ isAdmin: true }) }
+    : { ok: true, json: async () => ({ books: BOOKS }) }));
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -49,7 +51,9 @@ describe("BulkAudiobookUpload admin UI", () => {
 
   it("tracks upload completion separately from playable audio verification", async () => {
     const audioUrl = "/api/admin/audio/stream/00000000-0000-4000-8000-000000000001?expires=100&signature=abc";
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => String(url).includes("/api/admin/audio/catalog")
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => String(url).includes("/api/me/admin")
+      ? { ok: true, json: async () => ({ isAdmin: true }) }
+      : String(url).includes("/api/admin/audio/catalog")
       ? { ok: true, json: async () => ({ books: BOOKS }) }
       : { status: 206, body: null }));
 
@@ -96,6 +100,7 @@ describe("BulkAudiobookUpload admin UI", () => {
   it("rechecks an existing private R2 audiobook without uploading it again", async () => {
     const audioUrl = "/api/admin/audio/stream/00000000-0000-4000-8000-000000000001?expires=999&signature=signed";
     const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes("/api/me/admin")) return { ok: true, json: async () => ({ isAdmin: true }) };
       if (String(url).includes("/catalog")) return { ok: true, json: async () => ({ books: [
         { ...BOOKS[0], audio_url: "r2-private:audiobooks/00000000-0000-4000-8000-000000000001/stored.mp3" },
       ] }) };
