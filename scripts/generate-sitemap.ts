@@ -192,7 +192,7 @@ function renderRedirects(
     if (canonicalSlugs.size && !canonicalSlugs.has(to)) {
       console.warn(`_redirects: alias "${from}" → "${to}" — target slug not found in DB, keeping anyway.`);
     }
-    lines.push(`/books/${from}   /books/${to}   301!`);
+    lines.push(`/books/${from}   /books/${to}   301`);
   }
   if (bookRedirects.length) {
     lines.push("", "# 301 redirects for renamed book slugs (from books.old_slugs / seo_slug)");
@@ -202,7 +202,7 @@ function renderRedirects(
       const key = `${from}=>${to}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      lines.push(`/books/${from}   /books/${to}   301!`);
+      lines.push(`/books/${from}   /books/${to}   301`);
     }
   }
   return lines.join("\n") + "\n";
