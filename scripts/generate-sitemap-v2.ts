@@ -97,7 +97,7 @@ async function restorePublishedSitemapArtifacts(reason: unknown): Promise<void> 
         throw new Error(`Published SEO fallback ${path} failed validation (${count} URLs)`);
       }
     } else {
-      const redirects = (body.match(/301!/g) || []).length;
+      const redirects = (body.match(/301/g) || []).length;
       if (body.length < 1000 || redirects < 10) {
         throw new Error(`Published SEO fallback ${path} failed validation (${redirects} redirects)`);
       }
@@ -130,11 +130,11 @@ function renderImageSitemap(items: Array<{slug:string;title:string;cover:string}
 
 function renderRedirects(bookRedirects: Array<{from:string;to:string}>) {
   const lines = ["# Auto-generated canonical redirects", ""];
-  for (const [from,to] of Object.entries(SLUG_REDIRECTS).sort(([a],[b])=>a.localeCompare(b))) if (from !== to) lines.push(`/books/${from}   /books/${to}   301!`);
+  for (const [from,to] of Object.entries(SLUG_REDIRECTS).sort(([a],[b])=>a.localeCompare(b))) if (from !== to) lines.push(`/books/${from}   /books/${to}   301`);
   const seen = new Set<string>();
   for (const {from,to} of bookRedirects) {
     if (!from || !to || from === to || seen.has(`${from}=>${to}`)) continue;
-    seen.add(`${from}=>${to}`); lines.push(`/books/${from}   /books/${to}   301!`);
+    seen.add(`${from}=>${to}`); lines.push(`/books/${from}   /books/${to}   301`);
   }
   return lines.join("\n") + "\n";
 }
