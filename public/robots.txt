@@ -38,6 +38,16 @@ Allow: /
 User-agent: Google-Extended
 Allow: /
 
+# Google AdSense crawlers (explicit allow; also covered by User-agent: * Allow: /).
+User-agent: AdsBot-Google
+Allow: /
+
+User-agent: Mediapartners-Google
+Allow: /
+
+User-agent: AdsBot
+Allow: /
+
 User-agent: PerplexityBot
 Allow: /
 

@@ -37,6 +37,13 @@ const clamp = (value, max) => {
   return text.length <= max ? text : `${text.slice(0, max - 1).trim()}…`;
 };
 
+const slugify = (value = "") => String(value)
+  .toLowerCase()
+  .replace(/[\/&]+/g, "-")
+  .replace(/[^a-z0-9\u0900-\u097F]+/g, "-")
+  .replace(/-+/g, "-")
+  .replace(/^-|-$/g, "");
+
 const normalizeKey = (value = "") => stripMarkdown(value)
   .toLowerCase()
   .replace(/[^\p{L}\p{N}]+/gu, " ")
@@ -344,7 +351,7 @@ for (const book of liveHindi) {
       itemListElement: [
         { "@type": "ListItem", position: 1, name: "Booknomics", item: `${BASE}/` },
         { "@type": "ListItem", position: 2, name: "हिंदी पुस्तक सारांश", item: `${BASE}/hindi` },
-        ...(book.category ? [{ "@type": "ListItem", position: 3, name: book.category }] : []),
+        ...(book.category ? [{ "@type": "ListItem", position: 3, name: book.category, item: `${BASE}/category/${encodeURI(slugify(book.category))}` }] : []),
         { "@type": "ListItem", position: book.category ? 4 : 3, name: book.title, item: canonical },
       ],
     },

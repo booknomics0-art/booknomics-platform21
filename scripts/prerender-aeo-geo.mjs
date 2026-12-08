@@ -39,6 +39,13 @@ const clamp = (value, max) => {
   return text.length <= max ? text : `${text.slice(0, max - 1).trim()}…`;
 };
 
+const slugify = (value = "") => String(value)
+  .toLowerCase()
+  .replace(/[\/&]+/g, "-")
+  .replace(/[^a-z0-9\u0900-\u097F]+/g, "-")
+  .replace(/-+/g, "-")
+  .replace(/^-|-$/g, "");
+
 const LOW_SIGNAL_MARKERS = [
   "particular way of seeing",
   "modern application",
@@ -222,7 +229,7 @@ for (const book of liveHindi) {
     { "@type": "Book", "@id": bookId, name: book.title, author: book.author ? { "@type": "Person", name: book.author } : undefined, inLanguage: "hi", genre: book.category || undefined, datePublished: book.year ? String(book.year) : undefined, image: book.cover_url || undefined },
     { "@type": "WebPage", "@id": pageId, name: title, description, inLanguage: "hi-IN", url: canonical, isPartOf: { "@id": WEBSITE_ID }, publisher: { "@id": ORG_ID }, breadcrumb: { "@id": breadcrumbId }, mainEntity: { "@id": bookId }, primaryImageOfPage: image ? { "@type": "ImageObject", url: image } : undefined },
     { "@type": "Article", "@id": articleId, headline: title, description, abstract: directAnswer || description, inLanguage: "hi-IN", mainEntityOfPage: { "@id": pageId }, isPartOf: { "@id": WEBSITE_ID }, author: { "@id": ORG_ID }, publisher: { "@id": ORG_ID }, about: { "@id": bookId }, isBasedOn: { "@id": bookId }, citation: { "@id": bookId }, ...(wordCount ? { wordCount } : {}), ...(keywords.length ? { keywords: keywords.join(", ") } : {}), ...(image ? { image: [image] } : {}) },
-    { "@type": "BreadcrumbList", "@id": breadcrumbId, itemListElement: [{ "@type": "ListItem", position: 1, name: "Booknomics", item: `${BASE}/` }, { "@type": "ListItem", position: 2, name: "हिंदी पुस्तक सारांश", item: `${BASE}/hindi` }, ...(book.category ? [{ "@type": "ListItem", position: 3, name: book.category }] : []), { "@type": "ListItem", position: book.category ? 4 : 3, name: book.title, item: canonical }] },
+    { "@type": "BreadcrumbList", "@id": breadcrumbId, itemListElement: [{ "@type": "ListItem", position: 1, name: "Booknomics", item: `${BASE}/` }, { "@type": "ListItem", position: 2, name: "हिंदी पुस्तक सारांश", item: `${BASE}/hindi` }, ...(book.category ? [{ "@type": "ListItem", position: 3, name: book.category, item: `${BASE}/category/${encodeURI(slugify(book.category))}` }] : []), { "@type": "ListItem", position: book.category ? 4 : 3, name: book.title, item: canonical }] },
     { "@type": "FAQPage", inLanguage: "hi-IN", mainEntity: faqEntries.map((entry) => ({ "@type": "Question", name: entry.question, acceptedAnswer: { "@type": "Answer", text: entry.answer } })) },
   ] };
 
