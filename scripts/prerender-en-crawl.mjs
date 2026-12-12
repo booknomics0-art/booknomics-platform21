@@ -86,6 +86,7 @@ function prepareHead(html, { lang = "en", title, description, canonical, image, 
   out = out.replace(
     "</head>",
     `  <link rel="canonical" href="${escapeHtml(canonical)}" />\n` +
+    `  <link rel="alternate" hreflang="${lang}" href="${escapeHtml(canonical)}" />\n` +
     `  <script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, "\\u003c")}</script>\n</head>`,
   );
   return out;
