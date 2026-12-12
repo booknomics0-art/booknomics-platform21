@@ -29,6 +29,7 @@ import { slugifyCategory } from "@/lib/categorySlug";
 import { Link } from "react-router-dom";
 
 import { resolveCanonicalSlug } from "@/lib/slugRedirects";
+import { isFix5NoindexOverride } from "@/lib/noindexOverrides";
 import { linkifyMarkdown, linkifyText, type LinkTarget } from "@/lib/autoLink";
 
 import { useBookAssets } from "@/hooks/useBookAssets";
@@ -562,7 +563,7 @@ const BookDetail = () => {
         ogImage={ogImg}
         alternates={hreflangAlternates}
         jsonLd={[articleLd, bookLd, breadcrumbLd]}
-        noindex={bookAny.status === "published_noindex"}
+        noindex={bookAny.status === "published_noindex" || isFix5NoindexOverride(canonicalSlug)}
       />
       {book.cover_url && (
         <Helmet>

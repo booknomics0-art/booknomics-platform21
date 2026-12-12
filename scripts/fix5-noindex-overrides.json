@@ -1,0 +1,8 @@
+{
+  "note": "TEMPORARY Fix 5 noindex override (sample-first, 3 pages only). These pages stay in the database with status \"published\"; the override makes the prerender scripts, sitemap generator, and client runtime treat them as noindex until each page is rewritten with book-specific content. Remove a slug from this file AND from src/lib/noindexOverrides.ts when that page has been rewritten. Keep both files in sync.",
+  "slugs": {
+    "beartown-fredrik-backman-summary": "Templated batch-087 cohort page: 106-word deep_summary, 96-word overview, identical 'Five anchors' scaffolding shared with Anugerah, no plot summary. Pending book-specific rewrite.",
+    "anugerah-zaharah-nawawi-summary": "Templated batch-088 cohort page: 106-word deep_summary, 96-word overview, identical 'Five anchors' scaffolding shared with Beartown, no plot summary. Pending book-specific rewrite.",
+    "made-in-vietnam-thuan-summary": "Templated batch-079 cohort page: hedged translation-aware page stating plot facts are unverified, no plot summary. Pending book-specific rewrite."
+  }
+}

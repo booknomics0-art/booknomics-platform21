@@ -10,6 +10,14 @@ import { CATEGORY_CONTENT } from "../src/content/categoryContent";
 Object.assign(process.env, { ...loadEnv(process.env.NODE_ENV || "production", process.cwd(), ""), ...process.env });
 
 const BASE_URL = "https://www.booknomics.com";
+
+// TEMPORARY Fix 5 noindex override (sample-first, 3 pages only). These slugs
+// are excluded from sitemap.xml, books-sitemap.xml, and (via canonicalSlugs)
+// image-sitemap.xml until rewritten. See scripts/fix5-noindex-overrides.json;
+// keep in sync with src/lib/noindexOverrides.ts.
+const FIX5_NOINDEX_OVERRIDES: ReadonlySet<string> = new Set(
+  Object.keys((JSON.parse(readFileSync(resolve("scripts/fix5-noindex-overrides.json"), "utf8")) as { slugs?: Record<string, string> }).slugs ?? {}),
+);
 const DATA_BACKEND = (process.env.VITE_DATA_BACKEND || "supabase").trim().toLowerCase();
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL?.trim();
 const SUPABASE_KEY = process.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
@@ -167,8 +175,10 @@ function renderRedirects(bookRedirects: Array<{from:string;to:string}>) {
     try { const { BLOG_POSTS } = await import("../src/content/blog"); for (const p of BLOG_POSTS) entries.push({path:`/blog/${p.slug}`,lastmod:p.publishedAt,changefreq:"monthly",priority:"0.7"}); } catch {}
 
     let skippedBroken = 0;
+    let skippedFix5 = 0;
     for (const b of books) {
       const preferred = (b.seo_slug || b.slug || "").trim(); if (!preferred) { skippedBroken++; continue; }
+      if (FIX5_NOINDEX_OVERRIDES.has(preferred)) { skippedFix5++; continue; }
       const audit = auditSeoSlug(preferred, { title: b.title, language: b.language });
       if (!audit.ok && audit.score < 30) { skippedBroken++; continue; }
       entries.push({path:`/books/${preferred}`,lastmod:b.created_at?.slice(0,10),changefreq:b.language === "hi" ? "weekly" : "monthly",priority:b.language === "hi" ? "0.9" : "0.8"});
@@ -207,7 +217,7 @@ function renderRedirects(bookRedirects: Array<{from:string;to:string}>) {
     const missing=[...expected].filter(([source,destination])=>configured.get(source)!==destination&&middleware.get(source)!==destination);
     if(missing.length) throw new Error(`[redirects] hosting config is missing ${missing.length} canonical redirects. First missing: ${missing[0][0]} → ${missing[0][1]}`);
 
-    console.log(`[sitemap-v2] ✅ sitemap ${finalEntries.length} · books ${bookEntries.length} · images ${imageItems.length} · categories ${categorySlugs.size} · broken skipped ${skippedBroken} · middleware redirects ${middleware.size}`);
+    console.log(`[sitemap-v2] ✅ sitemap ${finalEntries.length} · books ${bookEntries.length} · images ${imageItems.length} · categories ${categorySlugs.size} · broken skipped ${skippedBroken} · Fix 5 noindex skipped ${skippedFix5} · middleware redirects ${middleware.size}`);
   } catch (err) {
     console.error("[sitemap-v2] Build stopped to protect published SEO:", err instanceof Error ? err.message : err);
     process.exitCode=1;
