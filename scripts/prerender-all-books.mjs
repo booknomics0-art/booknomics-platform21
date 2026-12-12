@@ -3,6 +3,18 @@ import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { cloudflarePrerender, fetchCloudflarePrerenderBooks } from "./lib/cloudflare-prerender-catalog.mjs";
 
+// TEMPORARY Fix 5 noindex override (sample-first, 3 pages only). The database
+// status stays "published" (no DB write access; the Admin UI cannot demote a
+// ready book to published_noindex). These slugs are rendered noindex and kept
+// out of the sitemap until each page is rewritten; remove a slug here (in
+// scripts/fix5-noindex-overrides.json) and in src/lib/noindexOverrides.ts
+// when rewritten. This script writes the full /books/<slug> pages after
+// prerender-en-crawl.mjs; later scripts do not rewrite these robots values
+// (enhance-english-top50-seo.mjs touches only its 50 non-overlapping targets
+// and preserves robots, prerender-aeo-geo.mjs is Hindi-only, and
+// repair-book-structured-data.mjs touches JSON-LD only).
+const FIX5_NOINDEX_OVERRIDES = new Set(Object.keys(JSON.parse(readFileSync(new URL("./fix5-noindex-overrides.json", import.meta.url), "utf8")).slugs ?? {}));
+
 const DIST = resolve("dist");
 const INDEX = resolve(DIST, "index.html");
 const BASE = "https://www.booknomics.com";
@@ -139,7 +151,7 @@ export function stripSharedPrefix(aRaw, bRaw) {
 }
 
 function replaceMeta(html, attr, key, value){const tag=`<meta ${attr}="${key}" content="${esc(value)}" />`;const re=new RegExp(`<meta\\s+${attr}=["']${key}["'][^>]*>`,"i");return re.test(html)?html.replace(re,tag):html.replace("</head>",`  ${tag}\n</head>`)}
-function head(html,{lang,title,description,canonical,image,jsonLd}){let out=html.replace(/<html\s+lang=["'][^"']+["']>/i,`<html lang="${lang}">`).replace(/<title>[\s\S]*?<\/title>/i,`<title>${esc(title)}</title>`);out=replaceMeta(out,"name","description",description);out=replaceMeta(out,"name","robots","index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1");out=replaceMeta(out,"name","googlebot","index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1");out=replaceMeta(out,"property","og:title",title);out=replaceMeta(out,"property","og:description",description);out=replaceMeta(out,"property","og:url",canonical);if(image){out=replaceMeta(out,"property","og:image",image);out=replaceMeta(out,"name","twitter:image",image)}out=out.replace(/<link\s+rel=["']canonical["'][^>]*>/gi,"");return out.replace("</head>",`  <link rel="canonical" href="${esc(canonical)}" />\n  <script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g,"\\u003c")}</script>\n</head>`)}
+function head(html,{lang,title,description,canonical,image,jsonLd,noindex=false}){let out=html.replace(/<html\s+lang=["'][^"']+["']>/i,`<html lang="${lang}">`).replace(/<title>[\s\S]*?<\/title>/i,`<title>${esc(title)}</title>`);out=replaceMeta(out,"name","description",description);out=replaceMeta(out,"name","robots",noindex?"noindex,follow":"index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1");out=replaceMeta(out,"name","googlebot",noindex?"noindex,follow":"index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1");out=replaceMeta(out,"property","og:title",title);out=replaceMeta(out,"property","og:description",description);out=replaceMeta(out,"property","og:url",canonical);if(image){out=replaceMeta(out,"property","og:image",image);out=replaceMeta(out,"name","twitter:image",image)}out=out.replace(/<link\s+rel=["']canonical["'][^>]*>/gi,"");return out.replace("</head>",`  <link rel="canonical" href="${esc(canonical)}" />\n  <script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g,"\\u003c")}</script>\n</head>`)}
 function writeRoute(pathname,html){const file=resolve(DIST,pathname.replace(/^\//,""),"index.html");mkdirSync(dirname(file),{recursive:true});writeFileSync(file,html)}
 function writeFallbackCover(book){const dir=resolve(DIST,"seo-cover");mkdirSync(dir,{recursive:true});const hue=hashHue(book.id);const hue2=(hue+42)%360;const lines=wrap(book.title,26);const start=300-(lines.length-1)*30;const title=lines.map((l,i)=>`<text x="300" y="${start+i*60}" text-anchor="middle" font-family="Georgia,serif" font-size="42" font-weight="700" fill="#fff">${esc(l)}</text>`).join("");const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="900" viewBox="0 0 600 900"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue} 54% 26%)"/><stop offset="1" stop-color="hsl(${hue2} 62% 14%)"/></linearGradient></defs><rect width="600" height="900" fill="url(#g)"/><path d="M90 180h420M90 720h420" stroke="rgba(255,255,255,.3)" stroke-width="2"/><text x="300" y="125" text-anchor="middle" font-family="Arial,sans-serif" font-size="17" letter-spacing="4" fill="rgba(255,255,255,.78)">${esc((book.category||"Book Summary").toUpperCase())}</text>${title}<text x="300" y="640" text-anchor="middle" font-family="Arial,sans-serif" font-size="24" fill="#fff">${esc(book.author||"Booknomics")}</text><text x="300" y="820" text-anchor="middle" font-family="Arial,sans-serif" font-size="18" letter-spacing="5" fill="rgba(255,255,255,.72)">BOOKNOMICS</text></svg>`;writeFileSync(resolve(dir,`${book.id}.svg`),svg)}
 
@@ -273,7 +285,7 @@ async function main() {
   const books = await fetchCatalog();
   if(books.length<100)throw new Error(`prerender-all-books: suspicious published count ${books.length}`);
 
-  let covers=0,pages=0,totalBodyChars=0;
+  let covers=0,pages=0,totalBodyChars=0,fix5Noindex=0;
   for(const book of books){
     const slug=(book.seo_slug||book.slug||"").trim();
     if(!slug||!book.title)continue;
@@ -297,12 +309,14 @@ async function main() {
       {"@type":"Article","@id":`${canonical}#article`,headline:title,description,inLanguage:lang,mainEntityOfPage:{"@type":"WebPage","@id":canonical},publisher:{"@id":ORG_ID},author:{"@id":ORG_ID},about:{"@id":`${canonical}#book`},image:[absImage],...(publishedAt?{datePublished:publishedAt}:{})},
     ];
     const jsonLd={"@context":"https://schema.org","@graph":graph};
-    let html=head(template,{lang,title,description,canonical,image:absImage,jsonLd});
+    const isFix5Noindex=FIX5_NOINDEX_OVERRIDES.has(slug);
+    if(isFix5Noindex)fix5Noindex++;
+    let html=head(template,{lang,title,description,canonical,image:absImage,jsonLd,noindex:isFix5Noindex});
     html=html.replace('<div id="root"></div>',`<div id="root">${root}</div>`);
     writeRoute(`/books/${slug}`,html);
     pages++;
   }
-  console.log(`[prerender-all-books] ✅ ${pages} book pages + ${covers} fallback covers (avg article ${(totalBodyChars/Math.max(pages,1)/1024).toFixed(1)} KB)`);
+  console.log(`[prerender-all-books] ✅ ${pages} book pages + ${covers} fallback covers + ${fix5Noindex} Fix 5 noindex overrides (avg article ${(totalBodyChars/Math.max(pages,1)/1024).toFixed(1)} KB)`);
 }
 
 // Only run the full catalogue generation when executed directly (`node
