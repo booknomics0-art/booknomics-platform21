@@ -70,11 +70,13 @@
 
       function loadAds(){
         if (window.__IS_BOT__ || window.__adsLoaded || adsBlockedForPage()) return;
+        // The AdSense verification script is already in <head> (above). Do not load it a second time.
+        if (document.querySelector('script[src*="pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"]')) { window.__adsLoaded = true; return; }
         window.__adsLoaded = true;
         var s = document.createElement('script');
         s.async = true;
         s.crossOrigin = 'anonymous';
-        s.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3415243304589225';
+        s.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5116412444057484';
         document.head.appendChild(s);
       }
 
@@ -126,6 +128,9 @@
       if (getStoredConsent() === 'rejected') applyConsent('rejected');
       scheduleAcceptedThirdParties();
     </script>
+
+    <!-- AdSense verification (DRAFT): must be present in <head> on every page, without consent/bot gating, so the AdSense crawler can verify the site. Personalised ads still require consent via Consent Mode above. -->
+    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5116412444057484" crossorigin="anonymous"></script>
 
     <meta name="google-site-verification" content="zbvpT5s8SosdZJkCtS-0aVLONPI0jZerMScqWvMtVrU" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
