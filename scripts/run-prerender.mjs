@@ -21,6 +21,7 @@ const scripts = [
   "repair-book-structured-data.mjs",
   "guard-aeo-prerender.mjs",
   "guard-public-prerender.mjs",
+  "prerender-legal-pages.mjs",
   "finalize-core-technical-seo.mjs",
   "guard-final-seo-head.mjs",
 ];

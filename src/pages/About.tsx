@@ -32,6 +32,12 @@ const orgLd = {
     "reading and learning",
   ],
   publishingPrinciples: "https://www.booknomics.com/about#editorial-process",
+  founder: {
+    "@type": "Person",
+    "@id": "https://www.booknomics.com/about#founder",
+    name: "Shivam Srivastav",
+    jobTitle: "Founder and Editor, Booknomics",
+  },
 };
 
 const About = () => (
@@ -50,6 +56,23 @@ const About = () => (
             </p>
             <p>
               Hindi is a major focus for Booknomics. We are building a dedicated Hindi discovery layer for Indian readers while continuing to serve English readers on the same platform.
+            </p>
+          </>
+        ),
+      },
+      {
+        id: "founder",
+        title: "Meet the Founder",
+        body: (
+          <>
+            <p>
+              <strong>Shivam Srivastav</strong> is the founder of Booknomics and an agentic AI freelancer. With an MSc in Geography, he builds without writing traditional code — using vibe coding to turn ideas into working products.
+            </p>
+            <p>
+              He started Booknomics to build a platform for people who love reading: a place where serious books become easier to understand, revisit, and apply in everyday life. He leads the site&apos;s editorial direction and the AI-assisted workflow behind its summaries, with the same standard for every page — useful, book-specific, and accurate enough to earn a reader&apos;s trust.
+            </p>
+            <p>
+              You can reach him at <strong>booknomics0@gmail.com</strong>.
             </p>
           </>
         ),

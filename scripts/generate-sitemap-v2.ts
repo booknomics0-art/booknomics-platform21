@@ -162,7 +162,7 @@ function renderRedirects(bookRedirects: Array<{from:string;to:string}>) {
       {path:"/contact",changefreq:"monthly",priority:"0.4"},{path:"/press",changefreq:"monthly",priority:"0.6"},{path:"/resources",changefreq:"weekly",priority:"0.8"},
       {path:"/resources/7-day-reading-action-tracker",changefreq:"monthly",priority:"0.7"},{path:"/resources/book-summary-template",changefreq:"monthly",priority:"0.7"},
       {path:"/resources/best-book-summary-websites",changefreq:"monthly",priority:"0.7"},{path:"/resources/best-hindi-book-summaries-guide",changefreq:"monthly",priority:"0.7"},
-      {path:"/blog",changefreq:"weekly",priority:"0.8"},{path:"/privacy",changefreq:"yearly",priority:"0.3"},{path:"/terms",changefreq:"yearly",priority:"0.3"},
+      {path:"/blog",changefreq:"weekly",priority:"0.8"},{path:"/privacy",changefreq:"yearly",priority:"0.3"},{path:"/terms",changefreq:"yearly",priority:"0.3"},{path:"/cookies",changefreq:"yearly",priority:"0.3"},
     ];
     try { const { BLOG_POSTS } = await import("../src/content/blog"); for (const p of BLOG_POSTS) entries.push({path:`/blog/${p.slug}`,lastmod:p.publishedAt,changefreq:"monthly",priority:"0.7"}); } catch {}
 

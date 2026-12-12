@@ -49,6 +49,7 @@ const Privacy = lazy(() => import("./pages/Legal.tsx").then(m => ({ default: m.P
 const Terms = lazy(() => import("./pages/Legal.tsx").then(m => ({ default: m.Terms })));
 const Disclaimer = lazy(() => import("./pages/Legal.tsx").then(m => ({ default: m.Disclaimer })));
 const Copyright = lazy(() => import("./pages/Legal.tsx").then(m => ({ default: m.Copyright })));
+const CookiePolicy = lazy(() => import("./pages/Legal.tsx").then(m => ({ default: m.CookiePolicy })));
 const NotFound = lazy(() => import("./pages/NotFound.tsx"));
 const BestHindiBookSummaries = lazy(() => import("./pages/BestHindiBookSummaries.tsx"));
 const English = lazy(() => import("./pages/English.tsx"));
@@ -156,6 +157,7 @@ const App = () => (
                 <Route path="/terms" element={<Terms />} />
                 <Route path="/disclaimer" element={<Disclaimer />} />
                 <Route path="/copyright" element={<Copyright />} />
+                <Route path="/cookies" element={<CookiePolicy />} />
                 <Route path="/dmca" element={<Copyright />} />
                 <Route path="/best-hindi-book-summaries" element={<BestHindiBookSummaries />} />
                 <Route path="/english" element={<English />} />
