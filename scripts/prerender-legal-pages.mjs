@@ -79,6 +79,12 @@ const organizationLd = {
   description: "Booknomics publishes practical English and Hindi book summaries, key ideas, deeper analysis, and action-oriented reading guides.",
   knowsLanguage: ["en", "hi"],
   publishingPrinciples: `${BASE}/about#editorial-process`,
+  founder: {
+    "@type": "Person",
+    "@id": `${BASE}/about#founder`,
+    name: "Shivam Srivastav",
+    jobTitle: "Founder and Editor, Booknomics",
+  },
 };
 const websiteLd = {
   "@type": "WebSite",
@@ -149,6 +155,7 @@ const pages = [
       intro: "Booknomics is a bilingual learning platform for Hindi and English readers. We turn books into structured study guides with concise answers, deeper analysis, key ideas, reflection, and practical application.",
       sections: [
         { heading: "Our Mission", html: `<p>We exist to make serious reading easier to understand, revisit, and apply. A summary should not be a pile of generic bullet points; it should help a reader grasp what a book is about, why its ideas matter, and where the limits or practical implications are. Hindi is a major focus for Booknomics. We are building a dedicated Hindi discovery layer for Indian readers while continuing to serve English readers on the same platform.</p>` },
+        { heading: "Meet the Founder", html: `<p><strong>Shivam Srivastav</strong> is the founder of Booknomics and an agentic AI freelancer. With an MSc in Geography, he builds without writing traditional code — using vibe coding to turn ideas into working products.</p><p>He started Booknomics to build a platform for people who love reading: a place where serious books become easier to understand, revisit, and apply in everyday life. He leads the site&apos;s editorial direction and the AI-assisted workflow behind its summaries, with the same standard for every page — useful, book-specific, and accurate enough to earn a reader&apos;s trust.</p><p>You can reach him at booknomics0@gmail.com.</p>` },
         { heading: "What We Publish", html: `<p>Booknomics covers literature, classics, philosophy, self-improvement, business, psychology, spirituality, history, and other reading categories. Individual pages may include a concise book-at-a-glance answer, the original book title and author, overview, key ideas, and deeper analysis, practical application and reflection prompts, related books and topic paths, and audio or other learning assets when available. Booknomics pages are independent study guides. Unless explicitly stated otherwise, they are not written, sponsored, or endorsed by the original author or publisher.</p>` },
         { heading: "How Our Editorial Workflow Works", html: `<p>Our workflow can use software and AI-assisted drafting, formatting, translation, enrichment, and quality checks. Automation is a production tool, not a substitute for factual standards. For public, indexable pages we aim to verify and preserve the things that matter most: identity (correct title, author, language, category, and canonical URL); specificity (the page should discuss the actual book rather than repeat generic boilerplate); answer clarity (important questions should have concise, extractable answers before deeper context); source separation (the original book is the source work; Booknomics is the publisher of the independent summary page); and search quality (incomplete, duplicate, or lower-confidence pages can remain noindex until they meet the publishing gate).</p>` },
         { heading: "How Booknomics Is Funded", html: `<p>Booknomics may use clearly identified advertising, affiliate links, and optional paid features to help fund free access to the library and ongoing editorial work. Commercial relationships do not determine which books we cover, how we rank books, or the conclusions of a summary or analysis. Advertising is kept separate from editorial decisions, and any sponsored material will be clearly labelled if we publish it.</p>` },
