@@ -186,8 +186,16 @@ function renderRedirects(bookRedirects: Array<{from:string;to:string}>) {
 
     const counts = new Map<string,number>();
     for (const b of books) if (b.category) counts.set(b.category,(counts.get(b.category)??0)+1);
-    const categorySlugs = new Set<string>(Object.keys(CATEGORY_CONTENT));
-    for (const [category,count] of counts) if (count >= 3) { const s=slugify(category); if(s) categorySlugs.add(s); }
+    // Fix 8: category pages are written only for slugify(category) slugs with
+    // at least one published book, so a CATEGORY_CONTENT key must only enter
+    // the sitemap when its slug is actually written; otherwise dead
+    // /category/* URLs (e.g. hindi-literature, self-help) leak into the sitemap.
+    const writtenCategorySlugs = new Set<string>();
+    for (const [category,count] of counts) if (count >= 3) { const s=slugify(category); if(s) writtenCategorySlugs.add(s); }
+    const categorySlugs = new Set<string>(
+      Object.keys(CATEGORY_CONTENT).filter((key) => writtenCategorySlugs.has(key)),
+    );
+    for (const s of writtenCategorySlugs) categorySlugs.add(s);
     for (const s of [...categorySlugs].sort()) entries.push({path:`/category/${s}`,changefreq:"weekly",priority:"0.7"});
 
     const finalEntries = dedupe(entries);
