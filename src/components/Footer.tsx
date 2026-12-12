@@ -61,6 +61,7 @@ export const Footer = () => {
               <li><Link to="/privacy" className={footerLinkClass}>Privacy</Link></li>
               <li><Link to="/terms" className={footerLinkClass}>Terms</Link></li>
               <li><Link to="/copyright" className={footerLinkClass}>Copyright / DMCA</Link></li>
+              <li><Link to="/cookies" className={footerLinkClass}>Cookie Policy</Link></li>
               <li>
                 <button type="button" onClick={openCookieSettings} className={`${footerLinkClass} text-left`}>
                   Cookie settings

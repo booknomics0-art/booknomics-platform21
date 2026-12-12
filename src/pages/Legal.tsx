@@ -399,3 +399,58 @@ export const Copyright = () => (
     ]}
   />
 );
+
+export const CookiePolicy = () => (
+  <DocPage
+    eyebrow="Legal"
+    title="Cookie Policy"
+    intro="This page explains the cookies and similar technologies Booknomics uses, why we use them, and how you can manage your choices."
+    updated={PRIVACY_UPDATED}
+    seo={{
+      title: "Cookie Policy | Booknomics",
+      description: "Booknomics Cookie Policy — the cookies we use for login, preferences, analytics, and Google AdSense advertising, and how to manage your choices.",
+      path: "/cookies",
+    }}
+    sections={[
+      {
+        id: "what-cookies",
+        title: "What Cookies We Use",
+        body: (
+          <>
+            <p>We use cookies and similar technologies to run the site and understand how it is used:</p>
+            <ul>
+              <li><strong>Essential cookies:</strong> required for login, authentication, and account security.</li>
+              <li><strong>Preference cookies:</strong> remember your language, theme, and dashboard settings.</li>
+              <li><strong>Analytics cookies:</strong> anonymised, aggregated usage data via Google Analytics to help us improve the product.</li>
+            </ul>
+          </>
+        ),
+      },
+      {
+        id: "advertising-cookies",
+        title: "Advertising Cookies (Google AdSense)",
+        body: (
+          <>
+            <p>We display advertisements served by Google AdSense. Third-party vendors, including Google, use cookies to serve ads based on a user&apos;s prior visits to this website or other websites on the Internet.</p>
+            <ul>
+              <li>Google&apos;s use of advertising cookies enables it and its partners to serve ads to you based on your visits to this site and/or other sites on the Internet.</li>
+              <li>You can opt out of personalised advertising at any time by visiting Google Ads Settings: <a href="https://adssettings.google.com" target="_blank" rel="nofollow noopener noreferrer">https://adssettings.google.com</a>.</li>
+              <li>You can also opt out of some third-party vendors&apos; cookies by visiting <a href="https://www.aboutads.info" target="_blank" rel="nofollow noopener noreferrer">www.aboutads.info</a>.</li>
+              <li>Advertising cookies do not give us access to your personal data. We never sell personal data to anyone, including advertisers.</li>
+            </ul>
+          </>
+        ),
+      },
+      {
+        id: "managing-choices",
+        title: "Managing Your Cookie Choices",
+        body: (
+          <>
+            <p>You can block or delete cookies in your browser settings at any time. Blocking essential cookies will stop you from logging in, but the rest of the site remains usable. You can also change your choice later from the footer of this site, using Cookie settings, and by adjusting your preferences in the cookie banner.</p>
+            <p>For how we handle personal data more broadly, read our <a href="/privacy">Privacy Policy</a>. Questions? Email <strong>privacy@booknomics.com</strong> — we respond within 48 hours.</p>
+          </>
+        ),
+      },
+    ]}
+  />
+);
