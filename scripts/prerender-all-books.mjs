@@ -33,7 +33,8 @@ const PAGE_SIZE = 50;
 
 const esc = (v="") => String(v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#039;");
 const strip = (v="") => String(v).replace(/```[\s\S]*?```/g," ").replace(/^#{1,6}\s+/gm,"").replace(/^[-*•]+\s+/gm,"").replace(/\*\*|__|\*|_/g,"").replace(/`([^`]+)`/g,"$1").replace(/\[([^\]]+)\]\([^)]+\)/g,"$1").replace(/\s+/g," ").trim();
-const clamp = (v,max) => { const t=strip(v); return t.length<=max?t:`${t.slice(0,max-1).trim()}…`; };
+// Fix 6: cut at a word boundary, never mid-word (fall back to a hard cut only when the slice has no space).
+const clamp = (v,max) => { const t=strip(v); if (t.length<=max) return t; const slice=t.slice(0,max-1); const boundary=slice.search(/\s[^\s]*$/); const cut=boundary>0?slice.slice(0,boundary).trim():slice.trim(); return `${cut}…`; };
 const hashHue=(s)=>{let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return h%360;};
 const wrap=(text,max=24)=>{const words=String(text).trim().split(/\s+/);const out=[];let line="";for(const w of words){const n=(line?line+" ":"")+w;if(n.length>max&&line){out.push(line);line=w}else line=n}if(line)out.push(line);return out.slice(0,5)};
 

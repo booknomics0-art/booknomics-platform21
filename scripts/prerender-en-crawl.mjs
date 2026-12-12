@@ -37,10 +37,15 @@ const stripMarkdown = (value = "") => String(value)
   .replace(/\s+/g, " ")
   .trim();
 
+// Fix 6: cut at a word boundary, never mid-word (fall back to a hard cut only when the slice has no space).
 const clamp = (value, max) => {
   const text = stripMarkdown(value);
   if (!text) return "";
-  return text.length <= max ? text : `${text.slice(0, max - 1).trim()}…`;
+  if (text.length <= max) return text;
+  const slice = text.slice(0, max - 1);
+  const boundary = slice.search(/\s[^\s]*$/);
+  const cut = boundary > 0 ? slice.slice(0, boundary).trim() : slice.trim();
+  return `${cut}…`;
 };
 
 const slugify = (value = "") => String(value)
