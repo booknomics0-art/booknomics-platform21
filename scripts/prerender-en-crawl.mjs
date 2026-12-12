@@ -9,6 +9,11 @@ const SUPABASE_URL = process.env.VITE_SUPABASE_URL?.trim();
 const SUPABASE_KEY = process.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
 const PAGE_SIZE = 100;
 
+// TEMPORARY Fix 5 noindex override (sample-first, 3 pages only). See
+// scripts/fix5-noindex-overrides.json; keep in sync with
+// src/lib/noindexOverrides.ts. Remove a slug when that page is rewritten.
+const FIX5_NOINDEX_OVERRIDES = new Set(Object.keys(JSON.parse(readFileSync(new URL("./fix5-noindex-overrides.json", import.meta.url), "utf8")).slugs ?? {}));
+
 if (!cloudflarePrerender && (!SUPABASE_URL || !SUPABASE_KEY)) {
   throw new Error("prerender-en-crawl: missing VITE_SUPABASE_URL or VITE_SUPABASE_PUBLISHABLE_KEY");
 }
@@ -314,7 +319,7 @@ for (const book of englishPublic) {
   const title = clamp(book.meta_title, 68) || `${book.title} Summary: Key Ideas & Analysis | Booknomics`;
   const description = clamp(book.meta_description, 180) || clamp(`${book.title} by ${book.author || ""}. ${book.overview || book.tagline || "Read the key ideas, analysis, lessons, and practical applications."}`, 180);
   const image = book.og_image || book.cover_url || `${BASE}/og-default.svg`;
-  const noindex = book.status === "published_noindex";
+  const noindex = book.status === "published_noindex" || FIX5_NOINDEX_OVERRIDES.has(slug);
   const sameCategory = publishedAll
     .filter((candidate) => candidate.id !== book.id && candidate.category && candidate.category === book.category)
     .slice(0, 6);
