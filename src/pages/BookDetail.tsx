@@ -29,6 +29,7 @@ import { slugifyCategory } from "@/lib/categorySlug";
 import { Link } from "react-router-dom";
 
 import { resolveCanonicalSlug } from "@/lib/slugRedirects";
+import { normalizeBookLanguage, resolveLanguageToggle, type CounterpartEdition } from "@/lib/languageToggle";
 import { isFix5NoindexOverride } from "@/lib/noindexOverrides";
 import { linkifyMarkdown, linkifyText, type LinkTarget } from "@/lib/autoLink";
 
@@ -154,8 +155,6 @@ const BookDetail = () => {
   const [inLibrary, setInLibrary] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [lang, setLang] = useState<"en" | "hi">("en");
-  const [translatedContent, setTranslatedContent] = useState<Partial<Book> | null>(null);
-  const [translating, setTranslating] = useState(false);
   const [activeBookTab, setActiveBookTab] = useState("summary");
   const [reviewStats, setReviewStats] = useState<{ count: number; avg: number; top: { rating: number; content: string; created_at: string } | null }>({ count: 0, avg: 0, top: null });
   const [linkTargets, setLinkTargets] = useState<LinkTarget[]>([]);
@@ -290,79 +289,72 @@ const BookDetail = () => {
 
   // Only explicit database relationships may create language alternates.
   // Slug guessing can pair unrelated Hindi/English books and produce invalid hreflang.
+  // In Cloudflare data mode this query is served by bookDetailCloudflareCompat
+  // from the /api/book-detail-data bundle, whose Worker route only returns a
+  // counterpart that is not a draft and is published/published_noindex in D1.
+  const fetchCounterpart = async (alternateBookId: string): Promise<CounterpartEdition | null> => {
+    const { data } = await supabase.from("books")
+      .select("slug,seo_slug,language")
+      .eq("id", alternateBookId)
+      .eq("is_draft", false)
+      .in("status", ["published", "published_noindex"])
+      .maybeSingle();
+    if (!data?.slug) return null;
+    return { slug: (data as any).seo_slug || data.slug, language: data.language };
+  };
+
   useEffect(() => {
     setCounterpart(null);
     if (!book?.alternate_book_id) return;
-    supabase.from("books")
-      .select("slug,seo_slug,language")
-      .eq("id", book.alternate_book_id)
-      .eq("is_draft", false)
-      .eq("status", "published")
-      .maybeSingle()
-      .then(({ data }) => {
-        if (!data) return;
-        setCounterpart({
-          slug: (data as any).seo_slug || data.slug,
-          language: data.language,
-        });
-      });
-  }, [book]);
+    let cancelled = false;
+    const bookLanguage = normalizeBookLanguage(book.language);
+    fetchCounterpart(book.alternate_book_id).then((edition) => {
+      // A same-language link is bad data, not a language alternate: it must
+      // not drive hreflang, the counterpart button, or the toggle.
+      if (cancelled || !edition || normalizeBookLanguage(edition.language) === bookLanguage) return;
+      setCounterpart(edition);
+    });
+    return () => { cancelled = true; };
+    // fetchCounterpart is a stable query helper; re-run only per book.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [book?.id, book?.alternate_book_id, book?.language]);
 
-
-  // A translation belongs to one book only; never show the previous book's text
-  // after navigating to a different title.
+  // The reading language belongs to the stored edition being viewed; never
+  // carry the previous book's language state across navigation.
   useEffect(() => {
-    setLang(book?.language === "hi" ? "hi" : "en");
-    setTranslatedContent(null);
+    setLang(normalizeBookLanguage(book?.language));
     setActiveBookTab("summary");
-  }, [book?.id]);
+  }, [book?.id, book?.language]);
 
+  // The toggle opens the stored counterpart edition linked via
+  // alternate_book_id. It never calls live translation: in Cloudflare auth
+  // mode the page holds only a cookie session, while /api/translate requires
+  // a Supabase token and reads the legacy Supabase books table, so it cannot
+  // succeed for D1 books. With no counterpart, say so honestly instead.
   const switchLang = async (next: "en" | "hi") => {
-    if (!book || translating) return;
-    const originalLanguage = book.language === "hi" ? "hi" : "en";
-    if (next === originalLanguage || translatedContent) {
-      setLang(next);
-      return;
-    }
-    if (!user) {
-      toast.error(next === "hi" ? "हिंदी अनुवाद के लिए साइन इन करें।" : "Sign in to translate this book to English.");
-      return;
-    }
-
-    const keys = ["overview", "deep_summary", "key_ideas", "deep_analysis",
-      "daily_application", "action_system", "practice_tracker",
-      "reflection_questions", "real_life_example"] as const;
-    const sections = Object.fromEntries(keys
-      .filter((key) => typeof book[key] === "string" && !!book[key]?.trim())
-      .map((key) => [key, book[key]]));
-
-    setTranslating(true);
-    try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      const token = sessionData.session?.access_token;
-      if (!token) throw new Error("Sign in again to translate this book.");
-      const response = await fetch("/api/translate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ bookId: book.id, targetLanguage: next }),
-      });
-      const data = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(data?.error || "Translation unavailable. Original text preserved.");
-      if (data?.error) throw new Error(data.error);
-      const translated = data?.sections as Record<string, unknown> | undefined;
-      if (!translated || Object.keys(sections).some((key) =>
-        typeof translated[key] !== "string" || !(translated[key] as string).trim())) {
-        throw new Error("Translation was incomplete. Original content has been preserved.");
+    if (!book) return;
+    let decision = resolveLanguageToggle(book.language, next, counterpart);
+    if (decision.action === "unavailable" && book.alternate_book_id && !counterpart) {
+      // The counterpart lookup may still be in flight; check once on click
+      // through the same Cloudflare bundle path before giving up.
+      const edition = await fetchCounterpart(book.alternate_book_id).catch(() => null);
+      if (edition && normalizeBookLanguage(edition.language) !== normalizeBookLanguage(book.language)) {
+        setCounterpart(edition);
+        decision = resolveLanguageToggle(book.language, next, edition);
       }
-      setTranslatedContent(translated as Partial<Book>);
-      setLang(next);
-    } catch (e: any) {
-      toast.error(e?.message || "Translation unavailable. Please try again.");
-    } finally {
-      setTranslating(false);
     }
+    if (decision.action === "stay") {
+      setLang(next);
+      return;
+    }
+    if (decision.action === "navigate") {
+      navigate(`/books/${decision.slug}`);
+      return;
+    }
+    toast.info(next === "hi"
+      ? "इस किताब का हिंदी संस्करण अभी उपलब्ध नहीं है।"
+      : "The English edition of this book is not available yet.");
   };
-
 
   useEffect(() => {
     if (!user || !book) return;
@@ -628,10 +620,9 @@ const BookDetail = () => {
 
               <div className="mt-6 flex items-center gap-3 flex-wrap">
                 <div className="inline-flex rounded-full border border-border p-1 bg-background/60 backdrop-blur" role="group" aria-label="Reading language">
-                  <button type="button" onClick={() => switchLang("en")} disabled={translating} aria-pressed={lang === "en"} className={`px-4 py-1.5 text-sm rounded-full transition ${lang === "en" ? "bg-gold text-primary-foreground font-semibold" : "text-foreground"}`}>English</button>
-                  <button type="button" onClick={() => switchLang("hi")} disabled={translating} aria-pressed={lang === "hi"} className={`px-4 py-1.5 text-sm rounded-full transition ${lang === "hi" ? "bg-gold text-primary-foreground font-semibold" : "text-foreground"}`}>हिंदी</button>
+                  <button type="button" onClick={() => switchLang("en")} aria-pressed={lang === "en"} className={`px-4 py-1.5 text-sm rounded-full transition ${lang === "en" ? "bg-gold text-primary-foreground font-semibold" : "text-foreground"}`}>English</button>
+                  <button type="button" onClick={() => switchLang("hi")} aria-pressed={lang === "hi"} className={`px-4 py-1.5 text-sm rounded-full transition ${lang === "hi" ? "bg-gold text-primary-foreground font-semibold" : "text-foreground"}`}>हिंदी</button>
                 </div>
-                {translating && <span role="status" className="flex items-center gap-1 text-xs text-foreground"><Loader2 className="h-3 w-3 animate-spin" /> {isHi ? "अनुवाद तैयार हो रहा है…" : "Translating the full book…"}</span>}
                 <AudioInsightButton bookId={book.id} lang={lang} />
               </div>
 
@@ -679,7 +670,7 @@ const BookDetail = () => {
 
             <TabsContent value="summary">
               {(() => {
-                const src = lang !== book.language && translatedContent ? translatedContent : book;
+                const src = book;
                 const readerIsHi = lang === "hi";
                 const labels = readerIsHi
                   ? ["किताब एक नज़र में", "5 मुख्य सीख", "विस्तृत सारांश", "मुख्य विचार", "गहन विश्लेषण", "जीवन में कैसे लागू करें"]
@@ -777,7 +768,7 @@ const BookDetail = () => {
                 <section className="py-4">
                   <div className="text-xs tracking-[0.2em] uppercase text-primary font-semibold mb-3">Action System</div>
                   <h2 className="font-serif text-3xl md:text-4xl font-bold tracking-tight mb-6">Step-by-step plan</h2>
-                  <MD>{linkifyMarkdown((lang !== book.language ? translatedContent?.action_system : book.action_system) || book.action_system, linkTargets, 1)}</MD>
+                  <MD>{linkifyMarkdown(book.action_system, linkTargets, 1)}</MD>
                   <AffiliateCTA bookId={book.id} link={book.affiliate_link} title={`${book.title} ${book.author}`} placement="action-end" label="Get the full book" />
                 </section>
               ) : <EmptyState onGenerate={generateActionPlan} loading={generating} label="Build your Action System" />}
@@ -836,7 +827,7 @@ const BookDetail = () => {
                   {book.practice_tracker ? (
                     <div>
                       <h3 className="font-serif text-2xl font-bold mb-4">Suggested weekly plan</h3>
-                      <MD>{(lang !== book.language ? translatedContent?.practice_tracker : book.practice_tracker) || book.practice_tracker}</MD>
+                      <MD>{book.practice_tracker}</MD>
                     </div>
                   ) : <EmptyState onGenerate={generateActionPlan} loading={generating} label="Generate suggested plan" />}
                 </section>
