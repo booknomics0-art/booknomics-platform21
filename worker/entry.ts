@@ -152,7 +152,7 @@ async function handleEmailSignup(request: Request, env: Env) {
 
   const session = await createSession(env.DB, id);
   return json(
-    { user: { id, email, display_name: name, avatar_url: null } },
+    { user: { id, email, display_name: name, avatar_url: null, has_password: true } },
     { status: 201, headers: { "set-cookie": authCookie(session.sessionToken, session.maxAge) } },
   );
 }
@@ -179,7 +179,66 @@ async function handleEmailLogin(request: Request, env: Env) {
     .run();
   const session = await createSession(env.DB, String(user.id));
   return json(
-    { user: { id: user.id, email: user.email, display_name: user.display_name || null, avatar_url: user.avatar_url || null } },
+    { user: { id: user.id, email: user.email, display_name: user.display_name || null, avatar_url: user.avatar_url || null, has_password: true } },
+    { headers: { "set-cookie": authCookie(session.sessionToken, session.maxAge) } },
+  );
+}
+
+// Accounts created through Google sign-in (or migrated from the old system)
+// have no password_hash, so email/password login can never succeed for them
+// and signup refuses the email as "already uses Google sign-in". This lets a
+// signed-in user set a Booknomics password on that same account. Changing an
+// existing password additionally requires the current password.
+async function handleSetPassword(request: Request, env: Env) {
+  if (!env.DB) return json({ error: "D1 binding not configured" }, { status: 503 });
+  const body = await request.json().catch(() => null) as { password?: string; currentPassword?: string } | null;
+  const password = body?.password || "";
+  const currentPassword = body?.currentPassword || "";
+  if (password.length < 8 || password.length > 200) {
+    return json({ error: "Password must be at least 8 characters" }, { status: 400 });
+  }
+
+  const token = cookies(request).get(SESSION_COOKIE);
+  if (!token) return json({ error: "Sign in first, then set your password" }, { status: 401 });
+  const user = await env.DB.prepare(
+    `SELECT u.id, u.email, u.display_name, u.avatar_url, u.password_hash
+     FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = ? AND datetime(s.expires_at) > datetime('now')
+     LIMIT 1`,
+  )
+    .bind(await sha256(token))
+    .first();
+  if (!user) return json({ error: "Sign in first, then set your password" }, { status: 401 });
+
+  if (user.password_hash) {
+    if (!currentPassword || !(await verifyPassword(currentPassword, user.password_hash as string))) {
+      return json({ error: "Current password is incorrect" }, { status: 401 });
+    }
+    if (password === currentPassword) {
+      return json({ error: "New password must be different from the current password" }, { status: 400 });
+    }
+  }
+
+  const now = new Date().toISOString();
+  const passwordHash = await hashPassword(password);
+  await env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?")
+    .bind(passwordHash, now, user.id)
+    .run();
+
+  // Sign out every other session; this device stays signed in on a fresh one.
+  await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id).run();
+  const session = await createSession(env.DB, String(user.id));
+  return json(
+    {
+      ok: true,
+      user: {
+        id: user.id,
+        email: user.email,
+        display_name: user.display_name || null,
+        avatar_url: user.avatar_url || null,
+        has_password: true,
+      },
+    },
     { headers: { "set-cookie": authCookie(session.sessionToken, session.maxAge) } },
   );
 }
@@ -323,6 +382,7 @@ export default {
     if (pathname === "/api/auth/google/callback" && request.method === "GET") return handleGoogleCallback(request, env);
     if (pathname === "/api/auth/signup" && request.method === "POST") return handleEmailSignup(request, env);
     if (pathname === "/api/auth/login" && request.method === "POST") return handleEmailLogin(request, env);
+    if (pathname === "/api/auth/set-password" && request.method === "POST") return handleSetPassword(request, env);
     return baseWorker.fetch(request, env as any);
   },
 };

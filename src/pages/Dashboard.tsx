@@ -10,6 +10,7 @@ import { Milestones } from "@/components/Milestones";
 import { KnowledgeMap } from "@/components/KnowledgeMap";
 import { NotesArchive } from "@/components/NotesArchive";
 import { apiFetch } from "@/lib/cloudflareApi";
+import { SetPasswordCard } from "@/components/SetPasswordCard";
 import { isPersonalSupabaseEnabled } from '@/lib/personalSupabase';
 import { getPersonalDashboard } from '@/lib/personalData';
 
@@ -33,7 +34,7 @@ type DashboardPayload = {
 };
 
 const Dashboard = () => {
-  const { user, loading } = useAuth();
+  const { user, loading, refresh } = useAuth();
   const { isPremium, plan } = usePremium();
   const [stats, setStats] = useState<Stats>({ completed: 0, inProgress: 0, totalHabits: 0, doneHabits: 0, hoursSaved: 0, masterBadges: 0 });
   const [streak, setStreak] = useState(0);
@@ -155,6 +156,14 @@ const Dashboard = () => {
                 <Button asChild className="w-full rounded-full"><Link to="/paths">Explore paths <ArrowRight className="h-4 w-4 ml-1" /></Link></Button>
               </CardContent>
             </Card>
+
+            {!isPersonalSupabaseEnabled && (
+              <SetPasswordCard
+                email={user.email}
+                hasPassword={user.has_password}
+                onPasswordSet={refresh}
+              />
+            )}
 
             <Card>
               <CardContent className="p-6">

@@ -8,6 +8,7 @@ export type CloudflareUser = {
   email: string;
   display_name: string | null;
   avatar_url: string | null;
+  has_password?: boolean;
   user_metadata: {
     name?: string;
     full_name?: string;
