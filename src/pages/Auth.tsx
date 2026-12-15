@@ -224,6 +224,14 @@ const Auth = () => {
             </Button>
           </form>
 
+          {mode === "signin" && !isPersonalSupabaseEnabled && (
+            <p className="text-center text-sm text-muted-foreground mt-6">
+              Signed up with Google and never set a password? Continue with Google
+              above, then set a password from your Dashboard — after that, email
+              and password sign-in will work too.
+            </p>
+          )}
+
           <p className="text-center text-sm text-muted-foreground mt-6">
             {mode === "signin" ? "New here?" : "Already have an account?"}{" "}
             <button onClick={() => setMode(mode === "signin" ? "signup" : "signin")} className="text-primary font-medium hover:underline">

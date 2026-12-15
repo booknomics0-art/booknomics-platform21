@@ -16,6 +16,7 @@ type SafeUser = {
   email: string;
   display_name: string | null;
   avatar_url: string | null;
+  has_password: boolean;
 };
 
 const SESSION_COOKIE = "bn_session";
@@ -112,14 +113,15 @@ async function currentUser(request: Request, db: D1): Promise<SafeUser | null> {
   const tokenHash = await sha256(token);
   const row = await db
     .prepare(
-      `SELECT u.id, u.email, u.display_name, u.avatar_url
+      `SELECT u.id, u.email, u.display_name, u.avatar_url,
+              (u.password_hash IS NOT NULL) AS has_password
        FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ? AND datetime(s.expires_at) > datetime('now')
        LIMIT 1`,
     )
     .bind(tokenHash)
     .first();
-  return row ? (row as SafeUser) : null;
+  return row ? { ...(row as SafeUser), has_password: Boolean((row as SafeUser).has_password) } : null;
 }
 
 function authCookie(token: string, maxAge: number) {
