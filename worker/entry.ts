@@ -1,4 +1,10 @@
 import baseWorker from "./index";
+import {
+  AUTH_RATE_LIMITS,
+  authEmailKey,
+  authIpKey,
+  checkAuthRateLimit,
+} from "./authRateLimit";
 
 type D1 = any;
 type Env = {
@@ -34,6 +40,19 @@ const cookies = (request: Request) => {
   }
   return result;
 };
+
+// Client IP for rate limiting. Cloudflare sets cf-connecting-ip on every
+// request; fall back to "unknown" so a missing header still gets one shared
+// (very strict) bucket instead of bypassing the limit.
+const clientIp = (request: Request) => request.headers.get("cf-connecting-ip") || "unknown";
+
+// Security Fix 2: auth rate-limit denial. The Retry-After value is the real
+// remaining window time (1–60s), computed by checkAuthRateLimit.
+const authRateLimited = (retryAfterSeconds: number) =>
+  json(
+    { error: "Too many attempts. Try again later." },
+    { status: 429, headers: { "retry-after": String(retryAfterSeconds) } },
+  );
 
 const randomToken = (bytes = 32) => {
   const data = new Uint8Array(bytes);
@@ -124,6 +143,14 @@ async function handleEmailSignup(request: Request, env: Env) {
   if (!/^\S+@\S+\.\S+$/.test(email)) return json({ error: "Enter a valid email address" }, { status: 400 });
   if (password.length < 8 || password.length > 200) return json({ error: "Password must be at least 8 characters" }, { status: 400 });
 
+  // Fix 2: rate-limit signup attempts per IP + per email (10/min IP, 5/min
+  // email). Checked after validation so malformed 400s don't burn quota.
+  // The IP check runs first so a blocked IP never touches the email counter.
+  const signupIp = await checkAuthRateLimit(env.DB, authIpKey("signup", clientIp(request)), AUTH_RATE_LIMITS.signupIp);
+  if (!signupIp.allowed) return authRateLimited(signupIp.retryAfterSeconds);
+  const signupEmail = await checkAuthRateLimit(env.DB, await authEmailKey("signup", email), AUTH_RATE_LIMITS.signupEmail);
+  if (!signupEmail.allowed) return authRateLimited(signupEmail.retryAfterSeconds);
+
   const existing = await env.DB.prepare("SELECT id, password_hash, provider FROM users WHERE lower(email) = lower(?) LIMIT 1")
     .bind(email)
     .first();
@@ -163,6 +190,15 @@ async function handleEmailLogin(request: Request, env: Env) {
   const email = body?.email?.trim().toLowerCase() || "";
   const password = body?.password || "";
   if (!email || !password) return json({ error: "Email and password are required" }, { status: 400 });
+
+  // Fix 2: rate-limit login attempts per IP + per email (10/min IP, 5/min
+  // email). Checked before the password check so every attempt counts,
+  // including successful logins; the IP check runs first so a blocked IP
+  // never touches the email counter.
+  const loginIp = await checkAuthRateLimit(env.DB, authIpKey("login", clientIp(request)), AUTH_RATE_LIMITS.loginIp);
+  if (!loginIp.allowed) return authRateLimited(loginIp.retryAfterSeconds);
+  const loginEmail = await checkAuthRateLimit(env.DB, await authEmailKey("login", email), AUTH_RATE_LIMITS.loginEmail);
+  if (!loginEmail.allowed) return authRateLimited(loginEmail.retryAfterSeconds);
 
   const user = await env.DB.prepare(
     "SELECT id, email, password_hash, display_name, avatar_url FROM users WHERE lower(email) = lower(?) LIMIT 1",
@@ -245,6 +281,12 @@ async function handleSetPassword(request: Request, env: Env) {
 
 async function handleGoogleStart(request: Request, env: Env) {
   if (!env.DB || !env.GOOGLE_CLIENT_ID) return json({ error: "Google OAuth is not configured" }, { status: 503 });
+
+  // Fix 2: rate-limit OAuth starts per IP (10/min). No email is known yet at
+  // this step, so only the IP bucket applies. Checked before any oauth_state
+  // row is written so a flood cannot fill the table.
+  const startIp = await checkAuthRateLimit(env.DB, authIpKey("google-start", clientIp(request)), AUTH_RATE_LIMITS.googleStartIp);
+  if (!startIp.allowed) return authRateLimited(startIp.retryAfterSeconds);
 
   const url = new URL(request.url);
   const state = randomToken(32);
