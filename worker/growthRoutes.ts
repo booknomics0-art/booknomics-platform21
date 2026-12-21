@@ -2,7 +2,7 @@ type D1 = any;
 type Env = { DB?: D1 };
 type SafeUser = { id: string; email: string };
 
-const SESSION_COOKIE = "bn_session";
+const SESSION_COOKIE = "__Host-bn_session";
 const encoder = new TextEncoder();
 
 const json = (data: unknown, init: ResponseInit = {}) =>
