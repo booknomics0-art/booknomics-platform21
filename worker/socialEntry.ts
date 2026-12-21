@@ -12,7 +12,7 @@ type Env = {
 };
 
 type SafeUser = { id: string; email: string; display_name: string | null; avatar_url: string | null };
-const SESSION_COOKIE = "bn_session";
+const SESSION_COOKIE = "__Host-bn_session";
 const encoder = new TextEncoder();
 const REACTION_TYPES = new Set(["helpful", "powerful", "insightful", "applied"]);
 
