@@ -12,6 +12,7 @@ import { NotesArchive } from "@/components/NotesArchive";
 import { apiFetch } from "@/lib/cloudflareApi";
 import { SetPasswordCard } from "@/components/SetPasswordCard";
 import { SessionsCard } from "@/components/SessionsCard";
+import { MySubscriptionCard } from "@/components/MySubscriptionCard";
 import { isPersonalSupabaseEnabled } from '@/lib/personalSupabase';
 import { getPersonalDashboard } from '@/lib/personalData';
 
@@ -149,6 +150,8 @@ const Dashboard = () => {
           </div>
 
           <div className="space-y-6">
+            <MySubscriptionCard />
+
             <Card className="bg-gradient-to-br from-primary/10 to-gold/10 border-primary/20">
               <CardContent className="p-6">
                 <Route className="h-5 w-5 text-primary mb-3" />
