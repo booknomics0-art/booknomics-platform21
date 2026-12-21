@@ -16,12 +16,17 @@ type Quote = {
 };
 
 const QUOTES: Record<string, Quote> = {
+  // Portraits are shown at ~125px wide, so ?width=260 is requested: Wikimedia
+  // answers with a 330px thumb (2.6x the display size — retina-sharp) instead
+  // of the full original that ?width=520 returned (verified Dec 2026: Kalam
+  // 131 KB -> 23 KB, Einstein 266 KB -> 44 KB, Borges 314 KB -> 41 KB).
+  // Vivekananda's original is only 214px, so its file is unchanged.
   home: {
     quote: "Dream transforms into thoughts and thoughts result into actions.",
     author: "Dr. A. P. J. Abdul Kalam",
     role: "Scientist · Former President of India",
     eyebrow: "A thought for readers",
-    imageSrc: "https://commons.wikimedia.org/wiki/Special:Redirect/file/A._P._J._Abdul_Kalam.jpg?width=520",
+    imageSrc: "https://commons.wikimedia.org/wiki/Special:Redirect/file/A._P._J._Abdul_Kalam.jpg?width=260",
     imageAlt: "Dr. A. P. J. Abdul Kalam",
     credit: "Government of India · Wikimedia Commons",
     creditHref: "https://commons.wikimedia.org/wiki/File:A._P._J._Abdul_Kalam.jpg",
@@ -32,7 +37,7 @@ const QUOTES: Record<string, Quote> = {
     author: "Albert Einstein",
     role: "Physicist · Nobel laureate",
     eyebrow: "Keep discovering",
-    imageSrc: "https://commons.wikimedia.org/wiki/Special:Redirect/file/Albert_Einstein_Head.jpg?width=520",
+    imageSrc: "https://commons.wikimedia.org/wiki/Special:Redirect/file/Albert_Einstein_Head.jpg?width=260",
     imageAlt: "Albert Einstein in 1947",
     credit: "Orren Jack Turner · Library of Congress",
     creditHref: "https://commons.wikimedia.org/wiki/File:Albert_Einstein_Head.jpg",
@@ -43,7 +48,7 @@ const QUOTES: Record<string, Quote> = {
     author: "Nelson Mandela",
     role: "Statesman · Nobel Peace Prize laureate",
     eyebrow: "Why learning matters",
-    imageSrc: "https://commons.wikimedia.org/wiki/Special:Redirect/file/Nelson_Mandela_1994.jpg?width=520",
+    imageSrc: "https://commons.wikimedia.org/wiki/Special:Redirect/file/Nelson_Mandela_1994.jpg?width=260",
     imageAlt: "Nelson Mandela in 1994",
     credit: "John Mathew Smith · CC BY-SA 2.0",
     creditHref: "https://commons.wikimedia.org/wiki/File:Nelson_Mandela_1994.jpg",
@@ -54,7 +59,7 @@ const QUOTES: Record<string, Quote> = {
     author: "स्वामी विवेकानंद",
     role: "चिंतक · संन्यासी · प्रेरक वक्ता",
     eyebrow: "पढ़ते रहिए · बढ़ते रहिए",
-    imageSrc: "https://commons.wikimedia.org/wiki/Special:Redirect/file/Vivekananda.png?width=520",
+    imageSrc: "https://commons.wikimedia.org/wiki/Special:Redirect/file/Vivekananda.png?width=260",
     imageAlt: "स्वामी विवेकानंद का 1896 का चित्र",
     credit: "सार्वजनिक डोमेन · Wikimedia Commons",
     creditHref: "https://commons.wikimedia.org/wiki/File:Vivekananda.png",
@@ -65,7 +70,7 @@ const QUOTES: Record<string, Quote> = {
     author: "Jorge Luis Borges",
     role: "Writer · Essayist · Librarian",
     eyebrow: "For the love of books",
-    imageSrc: "https://commons.wikimedia.org/wiki/Special:Redirect/file/Jorge_Luis_Borges_1951%2C_by_Grete_Stern.jpg?width=520",
+    imageSrc: "https://commons.wikimedia.org/wiki/Special:Redirect/file/Jorge_Luis_Borges_1951%2C_by_Grete_Stern.jpg?width=260",
     imageAlt: "Jorge Luis Borges in 1951",
     credit: "Grete Stern · Public domain",
     creditHref: "https://commons.wikimedia.org/wiki/File:Jorge_Luis_Borges_1951,_by_Grete_Stern.jpg",
@@ -76,7 +81,7 @@ const QUOTES: Record<string, Quote> = {
     author: "Helen Keller",
     role: "Author · Activist · Advocate",
     eyebrow: "Ideas grow together",
-    imageSrc: "https://commons.wikimedia.org/wiki/Special:Redirect/file/Helen_KellerA.jpg?width=520",
+    imageSrc: "https://commons.wikimedia.org/wiki/Special:Redirect/file/Helen_KellerA.jpg?width=260",
     imageAlt: "Helen Keller circa 1904",
     credit: "Library of Congress · Public domain",
     creditHref: "https://commons.wikimedia.org/wiki/File:Helen_KellerA.jpg",
@@ -87,7 +92,7 @@ const QUOTES: Record<string, Quote> = {
     author: "Marie Curie",
     role: "Physicist · Chemist · Nobel laureate",
     eyebrow: "Keep understanding",
-    imageSrc: "https://commons.wikimedia.org/wiki/Special:Redirect/file/Portrait_of_Marie_Curie.jpg?width=520",
+    imageSrc: "https://commons.wikimedia.org/wiki/Special:Redirect/file/Portrait_of_Marie_Curie.jpg?width=260",
     imageAlt: "Portrait of Marie Curie",
     credit: "Library of Congress · Public domain",
     creditHref: "https://commons.wikimedia.org/wiki/File:Portrait_of_Marie_Curie.jpg",
