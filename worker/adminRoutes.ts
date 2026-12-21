@@ -9,7 +9,7 @@ export type AdminEnv = {
 
 type SafeUser = { id: string; email: string };
 
-const SESSION_COOKIE = "bn_session";
+const SESSION_COOKIE = "__Host-bn_session";
 const encoder = new TextEncoder();
 const BOOK_ID_RE = /^[0-9a-f-]{36}$/i;
 const SAFE_OBJECT_KEY_RE = /^[A-Za-z0-9._/-]{1,300}$/;

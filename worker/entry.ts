@@ -15,6 +15,13 @@ import {
   verificationEmailContent,
   type MailerEnv,
 } from "./email";
+import {
+  SESSION_COOKIE,
+  clearSessionCookieHeaders,
+  createRotatedSession,
+  jsonWithSetCookies,
+  sessionCookieHeader,
+} from "./sessionSecurity";
 
 type D1 = any;
 type Env = {
@@ -33,7 +40,6 @@ type Env = {
   EMAIL_FROM?: string;
 };
 
-const SESSION_COOKIE = "bn_session";
 const OAUTH_COOKIE = "bn_oauth_state";
 const encoder = new TextEncoder();
 const PASSWORD_ITERATIONS = 200_000;
@@ -150,22 +156,12 @@ const safeReturnTo = (value: string | null) => {
   return value.slice(0, 500);
 };
 
-function authCookie(token: string, maxAge: number) {
-  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
-}
-
-async function createSession(db: D1, userId: string) {
-  const sessionToken = randomToken(48);
-  const tokenHash = await sha256(sessionToken);
-  const sessionId = crypto.randomUUID();
-  const maxAge = 60 * 60 * 24 * 30;
-  const now = new Date().toISOString();
-  const expiresAt = new Date(Date.now() + maxAge * 1000).toISOString();
-  await db.prepare("INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)")
-    .bind(sessionId, userId, tokenHash, expiresAt, now)
-    .run();
-  return { sessionToken, maxAge };
-}
+// Fix 3 (audit M-01, L-02): session creation lives in
+// worker/sessionSecurity.ts now — createRotatedSession() issues a 14-day
+// session AND revokes all previous sessions for the user (login signs out
+// other devices, user decision 2026-12-21), and sessionCookieHeader()
+// sets the __Host-bn_session cookie. The old local helper (30 days, no
+// rotation) is deleted, not kept as a second path.
 
 async function handleEmailSignup(request: Request, env: Env) {
   if (!env.DB) return json({ error: "D1 binding not configured" }, { status: 503 });
@@ -273,10 +269,13 @@ async function handleEmailLogin(request: Request, env: Env) {
   await env.DB.prepare("UPDATE users SET last_sign_in_at = ?, updated_at = ? WHERE id = ?")
     .bind(now, now, user.id)
     .run();
-  const session = await createSession(env.DB, String(user.id));
+  // Fix 3 (audit M-01): a successful login revokes every previous
+  // session for this user — signing in here signs them out everywhere
+  // else (user decision 2026-12-21).
+  const session = await createRotatedSession(env.DB, String(user.id), request);
   return json(
     { user: { id: user.id, email: user.email, display_name: user.display_name || null, avatar_url: user.avatar_url || null, has_password: true } },
-    { headers: { "set-cookie": authCookie(session.sessionToken, session.maxAge) } },
+    { headers: { "set-cookie": sessionCookieHeader(session.sessionToken, session.maxAge) } },
   );
 }
 
@@ -322,8 +321,10 @@ async function handleSetPassword(request: Request, env: Env) {
     .run();
 
   // Sign out every other session; this device stays signed in on a fresh one.
-  await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id).run();
-  const session = await createSession(env.DB, String(user.id));
+  // (createRotatedSession inserts the new session first, then deletes the
+  // rest — same outcome as the old DELETE-then-create, but a failed insert
+  // can no longer leave the user signed out everywhere.)
+  const session = await createRotatedSession(env.DB, String(user.id), request);
   return json(
     {
       ok: true,
@@ -335,7 +336,7 @@ async function handleSetPassword(request: Request, env: Env) {
         has_password: true,
       },
     },
-    { headers: { "set-cookie": authCookie(session.sessionToken, session.maxAge) } },
+    { headers: { "set-cookie": sessionCookieHeader(session.sessionToken, session.maxAge) } },
   );
 }
 
@@ -518,10 +519,12 @@ async function handleGoogleCallback(request: Request, env: Env) {
     user = { id, email: profile.email, display_name: profile.name || null, avatar_url: profile.picture || null };
   }
 
-  const session = await createSession(env.DB, String(user.id));
+  // Fix 3 (audit M-01): Google sign-in is a login too — it revokes the
+  // user's previous sessions, like email login does.
+  const session = await createRotatedSession(env.DB, String(user.id), request);
   const destination = new URL(safeReturnTo(String(stateRow.return_to || "/")), url.origin);
   const headers = new Headers({ location: destination.toString() });
-  headers.append("set-cookie", authCookie(session.sessionToken, session.maxAge));
+  headers.append("set-cookie", sessionCookieHeader(session.sessionToken, session.maxAge));
   headers.append("set-cookie", `${OAUTH_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`);
   return new Response(null, { status: 302, headers });
 }
@@ -547,10 +550,12 @@ async function handleVerifyEmail(request: Request, env: Env) {
     .bind(userId)
     .first();
   if (!user) return json({ error: "Invalid or expired verification link" }, { status: 400 });
-  const session = await createSession(env.DB, String(user.id));
+  // Fix 3 (audit M-01): verifying is the account's first sign-in — any
+  // earlier sessions for this user are revoked, like any other login.
+  const session = await createRotatedSession(env.DB, String(user.id), request);
   return json(
     { user: { id: user.id, email: user.email, display_name: user.display_name || null, avatar_url: user.avatar_url || null, has_password: true } },
-    { headers: { "set-cookie": authCookie(session.sessionToken, session.maxAge) } },
+    { headers: { "set-cookie": sessionCookieHeader(session.sessionToken, session.maxAge) } },
   );
 }
 
@@ -633,6 +638,67 @@ async function handleResetPassword(request: Request, env: Env) {
   return json({ ok: true, message: "Password reset. Please sign in with your new password." });
 }
 
+// Fix 3 (audit M-01): resolve the calling user from the session cookie.
+// Returns null when there is no live session (same 401 as set-password).
+async function requireSessionUser(request: Request, env: Env) {
+  const token = cookies(request).get(SESSION_COOKIE);
+  if (!token) return null;
+  const user = await env.DB.prepare(
+    `SELECT u.id, u.email, u.display_name, u.avatar_url
+     FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = ? AND datetime(s.expires_at) > datetime('now')
+     LIMIT 1`,
+  )
+    .bind(await sha256(token))
+    .first();
+  return user || null;
+}
+
+// Fix 3 (audit M-01): "sign out of all devices". Deletes every session
+// for the user — including the one making this call — and clears the
+// session cookie (both the __Host- name and the legacy bn_session name,
+// in case an old cookie is still in the browser). The caller must sign
+// in again afterwards. Same revocation pattern as set-password/reset.
+async function handleLogoutAll(request: Request, env: Env) {
+  if (!env.DB) return json({ error: "D1 binding not configured" }, { status: 503 });
+  const user = await requireSessionUser(request, env);
+  if (!user) return json({ error: "Sign in first" }, { status: 401 });
+  await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id).run();
+  return jsonWithSetCookies(
+    { ok: true, message: "Signed out of all devices." },
+    clearSessionCookieHeaders(),
+  );
+}
+
+// Fix 3 (audit M-01): list the caller's own live sessions so they can see
+// which devices are signed in. Never returns token values — only the
+// session id, dates, stored user-agent and whether it is this session.
+async function handleListSessions(request: Request, env: Env) {
+  if (!env.DB) return json({ error: "D1 binding not configured" }, { status: 503 });
+  const token = cookies(request).get(SESSION_COOKIE);
+  if (!token) return json({ error: "Sign in first" }, { status: 401 });
+  const user = await requireSessionUser(request, env);
+  if (!user) return json({ error: "Sign in first" }, { status: 401 });
+  const currentHash = await sha256(token);
+  const result = await env.DB.prepare(
+    `SELECT id, token_hash, created_at, expires_at, user_agent FROM sessions
+     WHERE user_id = ? AND datetime(expires_at) > datetime('now')
+     ORDER BY datetime(created_at) DESC`,
+  )
+    .bind(user.id)
+    .all();
+  const sessions = (
+    result.results as { id: string; token_hash: string; created_at: string; expires_at: string; user_agent: string | null }[]
+  ).map((row) => ({
+    id: row.id,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    userAgent: row.user_agent || null,
+    current: row.token_hash === currentHash,
+  }));
+  return json({ sessions });
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const pathname = new URL(request.url).pathname;
@@ -645,6 +711,8 @@ export default {
     if (pathname === "/api/auth/resend-verification" && request.method === "POST") return handleResendVerification(request, env);
     if (pathname === "/api/auth/forgot-password" && request.method === "POST") return handleForgotPassword(request, env);
     if (pathname === "/api/auth/reset-password" && request.method === "POST") return handleResetPassword(request, env);
+    if (pathname === "/api/auth/logout-all" && request.method === "POST") return handleLogoutAll(request, env);
+    if (pathname === "/api/auth/sessions" && request.method === "GET") return handleListSessions(request, env);
     return baseWorker.fetch(request, env as any);
   },
 };

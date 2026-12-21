@@ -4,7 +4,7 @@ type D1 = any;
 export type AudioEnv = PersonalEntitlementEnv & { DB?: D1; ELEVENLABS_API_KEY?: string };
 
 type SafeUser = { id: string; email: string };
-const SESSION_COOKIE = "bn_session";
+const SESSION_COOKIE = "__Host-bn_session";
 const encoder = new TextEncoder();
 const VOICE_HI = "XrExE9yKIg1WjnnlVkGX";
 const VOICE_EN = "nPczCjzI2devNBz1zQrb";

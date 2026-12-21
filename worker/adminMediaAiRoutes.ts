@@ -10,7 +10,7 @@ export type AdminMediaAiEnv = {
 };
 
 type SafeUser = { id: string; email: string };
-const SESSION_COOKIE = "bn_session";
+const SESSION_COOKIE = "__Host-bn_session";
 const encoder = new TextEncoder();
 const LOVABLE_AI = "https://ai.gateway.lovable.dev/v1/chat/completions";
 

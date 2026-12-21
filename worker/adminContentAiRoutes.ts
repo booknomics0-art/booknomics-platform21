@@ -7,7 +7,7 @@ export type AdminContentAiEnv = {
 };
 
 type SafeUser = { id: string; email: string };
-const SESSION_COOKIE = "bn_session";
+const SESSION_COOKIE = "__Host-bn_session";
 const encoder = new TextEncoder();
 const FIELDS = [
   "tagline", "overview", "deep_summary", "key_ideas", "deep_analysis",

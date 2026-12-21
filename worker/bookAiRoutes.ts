@@ -8,7 +8,7 @@ type Env = PersonalEntitlementEnv & {
 };
 
 type SafeUser = { id: string; email: string };
-const SESSION_COOKIE = "bn_session";
+const SESSION_COOKIE = "__Host-bn_session";
 const encoder = new TextEncoder();
 const TRANSLATE_KEYS = ["overview", "key_ideas", "deep_analysis", "daily_application"] as const;
 const MAX_TRANSLATE_CHARS = 5000;

@@ -4,7 +4,7 @@ type D1 = any;
 
 export type CutoverFeatureEnv = { DB?: D1; LOVABLE_API_KEY?: string; GEMINI_API_KEY?: string; AUTH_SUPABASE_URL?: string; AUTH_SUPABASE_PUBLISHABLE_KEY?: string };
 type SafeUser = { id: string; email: string };
-const SESSION_COOKIE = "bn_session";
+const SESSION_COOKIE = "__Host-bn_session";
 const encoder = new TextEncoder();
 const BOOK_ID_RE = /^[0-9a-f-]{36}$/i;
 const REACTION_TYPES = new Set(["helpful", "powerful", "insightful", "applied"]);

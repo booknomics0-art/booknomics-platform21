@@ -1,6 +1,6 @@
 type D1 = any;
 export type CompatEnv = { DB?: D1 };
-const SESSION_COOKIE = "bn_session";
+const SESSION_COOKIE = "__Host-bn_session";
 const encoder = new TextEncoder();
 
 const json = (data: unknown, init: ResponseInit = {}) => new Response(JSON.stringify(data), {

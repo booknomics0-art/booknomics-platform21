@@ -17,7 +17,7 @@ export type OAuthMcpEnv = {
 type User = { id: string; email: string };
 type TokenPrincipal = User & { client_id: string; scope: string; resource: string; raw_token: string };
 
-const SESSION_COOKIE = "bn_session";
+const SESSION_COOKIE = "__Host-bn_session";
 const encoder = new TextEncoder();
 const ACCESS_TTL_SECONDS = 60 * 60;
 const REFRESH_TTL_SECONDS = 30 * 24 * 60 * 60;

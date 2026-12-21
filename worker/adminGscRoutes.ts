@@ -7,7 +7,7 @@ export type AdminGscEnv = {
 };
 
 type SafeUser = { id: string; email: string };
-const SESSION_COOKIE = "bn_session";
+const SESSION_COOKIE = "__Host-bn_session";
 const encoder = new TextEncoder();
 const GATEWAY = "https://connector-gateway.lovable.dev/google_search_console";
 

@@ -1,3 +1,11 @@
+import {
+  SESSION_COOKIE,
+  clearSessionCookieHeaders,
+  createRotatedSession,
+  jsonWithSetCookies,
+  sessionCookieHeader,
+} from "./sessionSecurity";
+
 type D1 = any;
 type R2 = any;
 
@@ -19,7 +27,6 @@ type SafeUser = {
   has_password: boolean;
 };
 
-const SESSION_COOKIE = "bn_session";
 const OAUTH_COOKIE = "bn_oauth_state";
 const encoder = new TextEncoder();
 
@@ -124,9 +131,9 @@ async function currentUser(request: Request, db: D1): Promise<SafeUser | null> {
   return row ? { ...(row as SafeUser), has_password: Boolean((row as SafeUser).has_password) } : null;
 }
 
-function authCookie(token: string, maxAge: number) {
-  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
-}
+// Fix 3 (audit M-01, L-02): session creation/cookie live in
+// worker/sessionSecurity.ts — createRotatedSession() (14 days, revokes
+// prior sessions) and sessionCookieHeader() (__Host-bn_session).
 
 async function handleGoogleStart(request: Request, env: Env) {
   if (!env.DB || !env.GOOGLE_CLIENT_ID) return json({ error: "Google OAuth is not configured" }, { status: 503 });
@@ -265,18 +272,14 @@ async function handleGoogleCallback(request: Request, env: Env) {
     user = { id, email: profile.email, display_name: profile.name || null, avatar_url: profile.picture || null };
   }
 
-  const sessionToken = randomToken(48);
-  const tokenHash = await sha256(sessionToken);
-  const sessionId = crypto.randomUUID();
-  const maxAge = 60 * 60 * 24 * 30;
-  const expiresAt = new Date(Date.now() + maxAge * 1000).toISOString();
-  await env.DB.prepare("INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)")
-    .bind(sessionId, user.id, tokenHash, expiresAt, now)
-    .run();
+  // Fix 3 (audit M-01): this handler is shadowed (entry.ts intercepts
+  // /api/auth/* first), but it must rotate like the live one if routing
+  // ever changes: Google sign-in revokes the user's previous sessions.
+  const session = await createRotatedSession(env.DB, String(user.id), request);
 
   const destination = new URL(safeReturnTo(String(stateRow.return_to || "/")), url.origin);
   const response = Response.redirect(destination.toString(), 302);
-  response.headers.append("set-cookie", authCookie(sessionToken, maxAge));
+  response.headers.append("set-cookie", sessionCookieHeader(session.sessionToken, session.maxAge));
   response.headers.append("set-cookie", `${OAUTH_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`);
   return response;
 }
@@ -344,10 +347,9 @@ async function handleApi(request: Request, env: Env) {
   if (url.pathname === "/api/auth/logout" && request.method === "POST") {
     const token = cookies(request).get(SESSION_COOKIE);
     if (token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
-    return json(
-      { ok: true },
-      { headers: { "set-cookie": `${SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0` } },
-    );
+    // Fix 3 (L-02): clear both the __Host- cookie and the legacy
+    // bn_session cookie, in case an old one is still in the browser.
+    return jsonWithSetCookies({ ok: true }, clearSessionCookieHeaders());
   }
 
   if (url.pathname === "/api/me/tier" && request.method === "GET") {
