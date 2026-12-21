@@ -5,6 +5,16 @@ import {
   authIpKey,
   checkAuthRateLimit,
 } from "./authRateLimit";
+import {
+  consumeAuthEmailToken,
+  issueAuthEmailToken,
+} from "./authTokens";
+import {
+  resetEmailContent,
+  sendTransactionalEmail,
+  verificationEmailContent,
+  type MailerEnv,
+} from "./email";
 
 type D1 = any;
 type Env = {
@@ -15,6 +25,12 @@ type Env = {
   BOOKNOMICS_ENV?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  // Fix 1: Cloudflare Email Sending binding (send_email "EMAIL" in
+  // wrangler.jsonc) + optional EMAIL_FROM wrangler var. Both are optional
+  // so the Worker still boots without them — email just cannot be sent
+  // (sendTransactionalEmail reports sent:false instead of throwing).
+  EMAIL?: MailerEnv["EMAIL"];
+  EMAIL_FROM?: string;
 };
 
 const SESSION_COOKIE = "bn_session";
@@ -53,6 +69,24 @@ const authRateLimited = (retryAfterSeconds: number) =>
     { error: "Too many attempts. Try again later." },
     { status: 429, headers: { "retry-after": String(retryAfterSeconds) } },
   );
+
+// Fix 1: issue a verification token and email the link. Returns whether
+// the email was accepted for sending. A mail failure never throws — the
+// account is still created (unverified) and the user can request a new
+// link later via POST /api/auth/resend-verification.
+async function sendVerificationEmail(env: Env, origin: string, userId: string, email: string): Promise<boolean> {
+  const token = await issueAuthEmailToken(env.DB, userId, "verify");
+  const content = verificationEmailContent(origin, token);
+  const result = await sendTransactionalEmail(env, { to: email, ...content });
+  return result.sent;
+}
+
+async function sendResetEmail(env: Env, origin: string, userId: string, email: string): Promise<boolean> {
+  const token = await issueAuthEmailToken(env.DB, userId, "reset");
+  const content = resetEmailContent(origin, token);
+  const result = await sendTransactionalEmail(env, { to: email, ...content });
+  return result.sent;
+}
 
 const randomToken = (bytes = 32) => {
   const data = new Uint8Array(bytes);
@@ -151,22 +185,27 @@ async function handleEmailSignup(request: Request, env: Env) {
   const signupEmail = await checkAuthRateLimit(env.DB, await authEmailKey("signup", email), AUTH_RATE_LIMITS.signupEmail);
   if (!signupEmail.allowed) return authRateLimited(signupEmail.retryAfterSeconds);
 
-  const existing = await env.DB.prepare("SELECT id, password_hash, provider FROM users WHERE lower(email) = lower(?) LIMIT 1")
+  const existing = await env.DB.prepare("SELECT id FROM users WHERE lower(email) = lower(?) LIMIT 1")
     .bind(email)
     .first();
   if (existing) {
-    return json(
-      { error: existing.password_hash ? "An account with this email already exists" : "This email already uses Google sign-in" },
-      { status: 409 },
-    );
+    // Fix 1 (audit M-03): one generic message whether the account exists
+    // or uses Google sign-in — the two old messages leaked both existence
+    // and provider. If the account is unverified, the owner can request a
+    // new link via POST /api/auth/resend-verification.
+    return json({ error: "An account with this email already exists" }, { status: 409 });
   }
 
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   const passwordHash = await hashPassword(password);
+  // Fix 1 (audit H-01): new email accounts start UNVERIFIED. The old
+  // code hardcoded email_verified = 1 with no verification email, so
+  // anyone could register any address as "verified" and a later Google
+  // sign-in would merge the victim's Google identity onto it.
   await env.DB.prepare(
     `INSERT INTO users (id, email, password_hash, email_verified, provider, created_at, updated_at, display_name, last_sign_in_at)
-     VALUES (?, ?, ?, 1, 'email', ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, 0, 'email', ?, ?, ?, ?)`,
   )
     .bind(id, email, passwordHash, now, now, name, now)
     .run();
@@ -177,10 +216,22 @@ async function handleEmailSignup(request: Request, env: Env) {
     .bind(id, name, now)
     .run();
 
-  const session = await createSession(env.DB, id);
+  // No session until the email is verified. The verification link goes
+  // to the address the user just claimed — only its owner can complete
+  // signup. If sending fails (binding missing / domain not onboarded yet),
+  // the account still exists unverified and the owner can request a new
+  // link later; the response says so honestly via emailSent.
+  const emailSent = await sendVerificationEmail(env, new URL(request.url).origin, id, email);
   return json(
-    { user: { id, email, display_name: name, avatar_url: null, has_password: true } },
-    { status: 201, headers: { "set-cookie": authCookie(session.sessionToken, session.maxAge) } },
+    {
+      user: { id, email, display_name: name, avatar_url: null, has_password: true },
+      emailVerified: false,
+      emailSent,
+      message: emailSent
+        ? "Check your inbox to verify your email address, then sign in."
+        : "Account created, but the verification email could not be sent yet. Use 'Resend verification email' on the sign-in page to try again.",
+    },
+    { status: 201 },
   );
 }
 
@@ -201,12 +252,21 @@ async function handleEmailLogin(request: Request, env: Env) {
   if (!loginEmail.allowed) return authRateLimited(loginEmail.retryAfterSeconds);
 
   const user = await env.DB.prepare(
-    "SELECT id, email, password_hash, display_name, avatar_url FROM users WHERE lower(email) = lower(?) LIMIT 1",
+    "SELECT id, email, password_hash, email_verified, display_name, avatar_url FROM users WHERE lower(email) = lower(?) LIMIT 1",
   )
     .bind(email)
     .first();
   if (!user || !(await verifyPassword(password, user.password_hash as string | null))) {
     return json({ error: "Invalid email or password" }, { status: 401 });
+  }
+  // Fix 1: an unverified email account cannot sign in — the password was
+  // correct, so this 403 leaks nothing the caller did not already prove.
+  // The sign-in page offers "Resend verification email" for this case.
+  if (!user.email_verified) {
+    return json(
+      { error: "Please verify your email address before signing in.", code: "email_not_verified" },
+      { status: 403 },
+    );
   }
 
   const now = new Date().toISOString();
@@ -379,16 +439,65 @@ async function handleGoogleCallback(request: Request, env: Env) {
   }
 
   const now = new Date().toISOString();
+  // Fix 1 (audit H-01): never merge a Google identity onto an email row
+  // by email alone without checking verification first. The old code did
+  // `WHERE google_sub = ? OR lower(email) = lower(?)` and linked
+  // google_sub onto whatever row matched — so an attacker who pre-registered
+  // victim@gmail.com with a password of their choosing would keep password
+  // access to the victim's account after the victim signed in with Google.
+  // users.email is UNIQUE, so "create a separate row" for the same email
+  // is impossible — the safe option is to refuse the merge.
+  //
+  // 1. Row already linked to this google_sub: normal Google sign-in.
+  // 2. Row with this email but NOT verified: refuse (403). The owner
+  //    proves the address via the verification link first; only then can
+  //    Google link to it. Google has already proved the caller owns the
+  //    address, so this message leaks nothing new.
+  // 3. Row with this email AND verified: merge, and clear password_hash.
+  //    Clearing matters: without it, whoever set the row's password (an
+  //    attacker who pre-registered the address) would keep password access
+  //    after the merge. The owner can set a fresh password from the
+  //    Dashboard or via forgot-password while signed in.
   let user = await env.DB.prepare(
-    "SELECT id, email, display_name, avatar_url FROM users WHERE google_sub = ? OR lower(email) = lower(?) LIMIT 1",
+    "SELECT id, email, display_name, avatar_url FROM users WHERE google_sub = ? LIMIT 1",
   )
-    .bind(profile.sub, profile.email)
+    .bind(profile.sub)
     .first();
 
+  if (!user) {
+    const emailRow = await env.DB.prepare(
+      "SELECT id, email, email_verified, display_name, avatar_url FROM users WHERE lower(email) = lower(?) LIMIT 1",
+    )
+      .bind(profile.email)
+      .first();
+    if (emailRow && !emailRow.email_verified) {
+      return json(
+        {
+          error: "This email is registered but not verified yet. Check your inbox for the verification link, then sign in with Google again.",
+          code: "email_not_verified",
+        },
+        { status: 403 },
+      );
+    }
+    if (emailRow) {
+      await env.DB.prepare(
+        `UPDATE users SET google_sub = ?, password_hash = NULL, display_name = COALESCE(?, display_name), avatar_url = COALESCE(?, avatar_url),
+         email_verified = 1, provider = 'google', last_sign_in_at = ?, updated_at = ? WHERE id = ?`,
+      )
+        .bind(profile.sub, profile.name || null, profile.picture || null, now, now, emailRow.id)
+        .run();
+      user = emailRow;
+    }
+  }
+
   if (user) {
+    // Already Google-linked (or just merged above): refresh profile fields.
+    // The merge UPDATE above already set google_sub / cleared the password;
+    // this second UPDATE only refreshes display fields and sign-in time.
+    // (For a just-merged row it re-applies the same values harmlessly.)
     await env.DB.prepare(
       `UPDATE users SET google_sub = ?, display_name = COALESCE(?, display_name), avatar_url = COALESCE(?, avatar_url),
-       email_verified = 1, provider = 'google', last_sign_in_at = ?, updated_at = ? WHERE id = ?`,
+       email_verified = 1, last_sign_in_at = ?, updated_at = ? WHERE id = ?`,
     )
       .bind(profile.sub, profile.name || null, profile.picture || null, now, now, user.id)
       .run();
@@ -417,6 +526,113 @@ async function handleGoogleCallback(request: Request, env: Env) {
   return new Response(null, { status: 302, headers });
 }
 
+// Fix 1 (audit H-01): verify an email signup. The token is consumed
+// atomically (single-use, expiry enforced in the same statement); an
+// unknown, expired or already-used token gets the same generic 400.
+async function handleVerifyEmail(request: Request, env: Env) {
+  if (!env.DB) return json({ error: "D1 binding not configured" }, { status: 503 });
+  const verifyIp = await checkAuthRateLimit(env.DB, authIpKey("verify", clientIp(request)), AUTH_RATE_LIMITS.verifyIp);
+  if (!verifyIp.allowed) return authRateLimited(verifyIp.retryAfterSeconds);
+  const body = await request.json().catch(() => null) as { token?: string } | null;
+  const token = body?.token || "";
+  if (!token) return json({ error: "Invalid or expired verification link" }, { status: 400 });
+  const userId = await consumeAuthEmailToken(env.DB, token, "verify");
+  if (!userId) return json({ error: "Invalid or expired verification link" }, { status: 400 });
+
+  const now = new Date().toISOString();
+  await env.DB.prepare("UPDATE users SET email_verified = 1, updated_at = ? WHERE id = ?")
+    .bind(now, userId)
+    .run();
+  const user = await env.DB.prepare("SELECT id, email, display_name, avatar_url FROM users WHERE id = ? LIMIT 1")
+    .bind(userId)
+    .first();
+  if (!user) return json({ error: "Invalid or expired verification link" }, { status: 400 });
+  const session = await createSession(env.DB, String(user.id));
+  return json(
+    { user: { id: user.id, email: user.email, display_name: user.display_name || null, avatar_url: user.avatar_url || null, has_password: true } },
+    { headers: { "set-cookie": authCookie(session.sessionToken, session.maxAge) } },
+  );
+}
+
+// Fix 1: send a fresh verification link to an unverified email account.
+// The response is always the same generic text — it never says whether
+// the address has an account, or whether it was already verified.
+async function handleResendVerification(request: Request, env: Env) {
+  if (!env.DB) return json({ error: "D1 binding not configured" }, { status: 503 });
+  const body = await request.json().catch(() => null) as { email?: string } | null;
+  const email = body?.email?.trim().toLowerCase() || "";
+  if (!/^\S+@\S+\.\S+$/.test(email)) return json({ error: "Enter a valid email address" }, { status: 400 });
+  const resendIp = await checkAuthRateLimit(env.DB, authIpKey("resend", clientIp(request)), AUTH_RATE_LIMITS.resendIp);
+  if (!resendIp.allowed) return authRateLimited(resendIp.retryAfterSeconds);
+  const resendEmail = await checkAuthRateLimit(env.DB, await authEmailKey("resend", email), AUTH_RATE_LIMITS.resendEmail);
+  if (!resendEmail.allowed) return authRateLimited(resendEmail.retryAfterSeconds);
+
+  const generic = { ok: true, message: "If an account exists for that email and it is not verified yet, a new verification link has been sent." };
+  const user = await env.DB.prepare("SELECT id, email, email_verified FROM users WHERE lower(email) = lower(?) LIMIT 1")
+    .bind(email)
+    .first();
+  if (user && !user.email_verified) {
+    await sendVerificationEmail(env, new URL(request.url).origin, String(user.id), String(user.email));
+  }
+  return json(generic);
+}
+
+// Fix 1 (audit H-03): request a password reset. The response is always
+// the same generic text — it never says whether the address has an
+// account. A reset link is emailed only to accounts that actually have
+// a password (Google-only accounts have none; the sign-in page already
+// tells those users to continue with Google).
+async function handleForgotPassword(request: Request, env: Env) {
+  if (!env.DB) return json({ error: "D1 binding not configured" }, { status: 503 });
+  const body = await request.json().catch(() => null) as { email?: string } | null;
+  const email = body?.email?.trim().toLowerCase() || "";
+  if (!/^\S+@\S+\.\S+$/.test(email)) return json({ error: "Enter a valid email address" }, { status: 400 });
+  const forgotIp = await checkAuthRateLimit(env.DB, authIpKey("forgot", clientIp(request)), AUTH_RATE_LIMITS.forgotIp);
+  if (!forgotIp.allowed) return authRateLimited(forgotIp.retryAfterSeconds);
+  const forgotEmail = await checkAuthRateLimit(env.DB, await authEmailKey("forgot", email), AUTH_RATE_LIMITS.forgotEmail);
+  if (!forgotEmail.allowed) return authRateLimited(forgotEmail.retryAfterSeconds);
+
+  const generic = { ok: true, message: "If an account exists for that email, a password reset link has been sent." };
+  const user = await env.DB.prepare("SELECT id, email, password_hash FROM users WHERE lower(email) = lower(?) LIMIT 1")
+    .bind(email)
+    .first();
+  if (user && user.password_hash) {
+    await sendResetEmail(env, new URL(request.url).origin, String(user.id), String(user.email));
+  }
+  return json(generic);
+}
+
+// Fix 1 (audit H-03): consume a reset token and set a new password.
+// Same password rules as set-password (8–200 chars). A successful reset
+// also marks the email verified — the reset link reached the owner's
+// inbox, which proves ownership — and revokes ALL sessions, reusing the
+// set-password revocation pattern. No session is issued: the user signs
+// in fresh with the new password.
+async function handleResetPassword(request: Request, env: Env) {
+  if (!env.DB) return json({ error: "D1 binding not configured" }, { status: 503 });
+  const body = await request.json().catch(() => null) as { token?: string; password?: string } | null;
+  const token = body?.token || "";
+  const password = body?.password || "";
+  // Validate first so malformed 400s do not burn rate-limit quota
+  // (same pattern as signup).
+  if (password.length < 8 || password.length > 200) {
+    return json({ error: "Password must be at least 8 characters" }, { status: 400 });
+  }
+  if (!token) return json({ error: "Invalid or expired reset link" }, { status: 400 });
+  const resetIp = await checkAuthRateLimit(env.DB, authIpKey("reset", clientIp(request)), AUTH_RATE_LIMITS.resetIp);
+  if (!resetIp.allowed) return authRateLimited(resetIp.retryAfterSeconds);
+  const userId = await consumeAuthEmailToken(env.DB, token, "reset");
+  if (!userId) return json({ error: "Invalid or expired reset link" }, { status: 400 });
+
+  const now = new Date().toISOString();
+  const passwordHash = await hashPassword(password);
+  await env.DB.prepare("UPDATE users SET password_hash = ?, email_verified = 1, updated_at = ? WHERE id = ?")
+    .bind(passwordHash, now, userId)
+    .run();
+  await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userId).run();
+  return json({ ok: true, message: "Password reset. Please sign in with your new password." });
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const pathname = new URL(request.url).pathname;
@@ -425,6 +641,10 @@ export default {
     if (pathname === "/api/auth/signup" && request.method === "POST") return handleEmailSignup(request, env);
     if (pathname === "/api/auth/login" && request.method === "POST") return handleEmailLogin(request, env);
     if (pathname === "/api/auth/set-password" && request.method === "POST") return handleSetPassword(request, env);
+    if (pathname === "/api/auth/verify-email" && request.method === "POST") return handleVerifyEmail(request, env);
+    if (pathname === "/api/auth/resend-verification" && request.method === "POST") return handleResendVerification(request, env);
+    if (pathname === "/api/auth/forgot-password" && request.method === "POST") return handleForgotPassword(request, env);
+    if (pathname === "/api/auth/reset-password" && request.method === "POST") return handleResetPassword(request, env);
     return baseWorker.fetch(request, env as any);
   },
 };

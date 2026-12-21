@@ -206,14 +206,45 @@ async function handleGoogleCallback(request: Request, env: Env) {
   }
 
   const now = new Date().toISOString();
-  let user = await env.DB.prepare("SELECT id, email, display_name, avatar_url FROM users WHERE google_sub = ? OR lower(email) = lower(?) LIMIT 1")
-    .bind(profile.sub, profile.email)
+  // Fix 1 (audit H-01) — same guard as worker/entry.ts. This handler is
+  // shadowed (entry.ts intercepts /api/auth/* first), but it must not keep
+  // the old merge-by-email behaviour if routing ever changes: refuse to
+  // link google_sub onto an unverified email row, and clear password_hash
+  // when merging into a verified email row (see entry.ts for why).
+  let user = await env.DB.prepare("SELECT id, email, display_name, avatar_url FROM users WHERE google_sub = ? LIMIT 1")
+    .bind(profile.sub)
     .first();
+
+  if (!user) {
+    const emailRow = await env.DB.prepare(
+      "SELECT id, email, email_verified, display_name, avatar_url FROM users WHERE lower(email) = lower(?) LIMIT 1",
+    )
+      .bind(profile.email)
+      .first();
+    if (emailRow && !emailRow.email_verified) {
+      return json(
+        {
+          error: "This email is registered but not verified yet. Check your inbox for the verification link, then sign in with Google again.",
+          code: "email_not_verified",
+        },
+        { status: 403 },
+      );
+    }
+    if (emailRow) {
+      await env.DB.prepare(
+        `UPDATE users SET google_sub = ?, password_hash = NULL, display_name = COALESCE(?, display_name), avatar_url = COALESCE(?, avatar_url),
+         email_verified = 1, provider = 'google', last_sign_in_at = ?, updated_at = ? WHERE id = ?`,
+      )
+        .bind(profile.sub, profile.name || null, profile.picture || null, now, now, emailRow.id)
+        .run();
+      user = emailRow;
+    }
+  }
 
   if (user) {
     await env.DB.prepare(
       `UPDATE users SET google_sub = ?, display_name = COALESCE(?, display_name), avatar_url = COALESCE(?, avatar_url),
-       email_verified = 1, provider = 'google', last_sign_in_at = ?, updated_at = ? WHERE id = ?`,
+       email_verified = 1, last_sign_in_at = ?, updated_at = ? WHERE id = ?`,
     )
       .bind(profile.sub, profile.name || null, profile.picture || null, now, now, user.id)
       .run();
