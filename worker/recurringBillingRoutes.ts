@@ -20,6 +20,14 @@ type Subscription = {
 const bytes = new TextEncoder();
 const AMOUNTS: Record<PaidPlan, number> = { weekly: 1900, monthly: 4900 };
 const CYCLES: Record<PaidPlan, number> = { weekly: 52, monthly: 12 };
+// A Razorpay mandate is authorised in the same checkout session that creates
+// it, normally within minutes. A `pending` (or `creating`) reservation with
+// no payment after this long was never authorised, so it must not block a
+// new purchase forever: without a cutoff the 409 in createSubscription()
+// blocks the user indefinitely (seen live: a `pending` mandate from
+// 2026-11-07 still blocking on 2026-12-22, over a month later). 48h is
+// deliberately generous.
+const STALE_PENDING_SUBSCRIPTION_HOURS = 48;
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
 });
@@ -100,13 +108,27 @@ async function createSubscription(req: Request, env: Env, user: User) {
   const body = await req.json().catch(() => null) as { plan?: string } | null;
   if (body?.plan !== "weekly" && body?.plan !== "monthly") return json({ error: "Invalid plan" }, 400);
   const plan = body.plan;
+  // Only a *recent* pre-payment reservation blocks a new purchase. A stale
+  // `pending`/`creating` row (mandate created but never authorised, no
+  // payment) is ignored here and retired below so it stops blocking.
+  const staleBefore = new Date(Date.now() - STALE_PENDING_SUBSCRIPTION_HOURS * 60 * 60 * 1000).toISOString();
   const existing = await env.DB!.prepare(
-    "SELECT id,status FROM subscriptions WHERE user_id = ? AND ((status='creating' OR (status='pending' AND razorpay_subscription_id IS NOT NULL)) OR (status = 'active' AND (expires_at IS NULL OR datetime(expires_at) > datetime('now')))) LIMIT 1"
-  ).bind(user.id).first();
+    "SELECT id,status FROM subscriptions WHERE user_id = ? AND ((status='creating' AND datetime(created_at) > datetime(?)) OR (status='pending' AND razorpay_subscription_id IS NOT NULL AND datetime(created_at) > datetime(?)) OR (status = 'active' AND (expires_at IS NULL OR datetime(expires_at) > datetime('now')))) LIMIT 1"
+  ).bind(user.id, staleBefore, staleBefore).first();
   if (existing) return json({ error: "You already have an active or pending subscription. Open My Subscription before starting a new one." }, 409);
   const cfg = await verifyProviderPlan(env, plan);
   const recordId = crypto.randomUUID();
   const now = new Date().toISOString();
+  // Retire stale pre-payment reservations first. The unique partial index
+  // idx_recurring_pending_per_user (migration 0008) still covers them, so
+  // without this the INSERT below would fail even though the 409 check
+  // above ignores them. Nothing is deleted and nothing is cancelled at
+  // Razorpay: the row stays visible in My Subscription as `expired` and
+  // can still be cancelled from there, and a late authorisation can still
+  // activate it via /confirm, which looks it up by razorpay_subscription_id.
+  await env.DB!.prepare(
+    "UPDATE subscriptions SET status='expired',updated_at=? WHERE user_id=? AND status IN ('creating','pending') AND datetime(created_at) <= datetime(?)"
+  ).bind(now, user.id, staleBefore).run();
   // Reserve locally first. Unique partial D1 index guards double-click/concurrent checkout.
   try {
     await env.DB!.prepare(
