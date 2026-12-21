@@ -14,6 +14,8 @@
     {"source":"/community","destination":"/index.html"},
     {"source":"/admin","destination":"/index.html"},
     {"source":"/admin/(.*)","destination":"/index.html"},
+    {"source":"/account","destination":"/index.html"},
+    {"source":"/account/(.*)","destination":"/index.html"},
     {"source":"/resources","destination":"/index.html"},
     {"source":"/resources/7-day-reading-action-tracker","destination":"/index.html"},
     {"source":"/resources/book-summary-template","destination":"/index.html"},
