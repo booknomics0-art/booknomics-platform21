@@ -11,6 +11,7 @@ import { KnowledgeMap } from "@/components/KnowledgeMap";
 import { NotesArchive } from "@/components/NotesArchive";
 import { apiFetch } from "@/lib/cloudflareApi";
 import { SetPasswordCard } from "@/components/SetPasswordCard";
+import { SessionsCard } from "@/components/SessionsCard";
 import { isPersonalSupabaseEnabled } from '@/lib/personalSupabase';
 import { getPersonalDashboard } from '@/lib/personalData';
 
@@ -164,6 +165,8 @@ const Dashboard = () => {
                 onPasswordSet={refresh}
               />
             )}
+
+            {!isPersonalSupabaseEnabled && <SessionsCard />}
 
             <Card>
               <CardContent className="p-6">

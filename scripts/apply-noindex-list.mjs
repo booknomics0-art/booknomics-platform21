@@ -3,9 +3,9 @@
 //
 // DRY-RUN BY DEFAULT. Nothing is written unless --apply is passed.
 //
-// Auth: the worker checks the bn_session cookie (site sign-in) and requires
+// Auth: the worker checks the __Host-bn_session cookie (site sign-in) and requires
 // user_roles.role='admin'. Copy the cookie value from DevTools
-// (Application → Cookies → booknomics.com → bn_session) into the environment:
+// (Application → Cookies → booknomics.com → __Host-bn_session) into the environment:
 //
 //   export BN_ADMIN_COOKIE="..."
 //
@@ -92,7 +92,7 @@ async function main() {
   }
 
   if (!cookie) {
-    console.error("BN_ADMIN_COOKIE is required for --apply. Log in to the site as an admin, then copy the bn_session cookie value from DevTools (Application → Cookies) into the environment.");
+    console.error("BN_ADMIN_COOKIE is required for --apply. Log in to the site as an admin, then copy the __Host-bn_session cookie value from DevTools (Application → Cookies) into the environment.");
     process.exit(2);
   }
 
@@ -109,7 +109,7 @@ async function main() {
           method: "PATCH",
           headers: {
             "content-type": "application/json",
-            cookie: `bn_session=${cookie}`,
+            cookie: `__Host-bn_session=${cookie}`,
           },
           body: JSON.stringify({ status }),
           signal: AbortSignal.timeout(30000),

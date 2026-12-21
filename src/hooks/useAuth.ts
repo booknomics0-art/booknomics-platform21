@@ -35,6 +35,21 @@ export function useAuth() {
     }
   }, [refresh]);
 
+  // Fix 3 (audit M-01): "sign out of all devices" — Cloudflare path only.
+  // POST /api/auth/logout-all revokes every session for the user,
+  // including this one. (When the Supabase personal-auth backend is
+  // enabled, useAuth has no equivalent endpoint, so this is a no-op
+  // there and the Dashboard hides the button.)
+  const signOutEverywhere = useCallback(async () => {
+    try {
+      if (!isPersonalSupabaseEnabled) {
+        await apiFetch<{ ok: boolean }>("/api/auth/logout-all", { method: "POST" });
+      }
+    } finally {
+      setUser(null);
+    }
+  }, []);
+
   const signOut = useCallback(async () => {
     try {
       if (isPersonalSupabaseEnabled) {
@@ -49,5 +64,5 @@ export function useAuth() {
     }
   }, []);
 
-  return { user, loading, signOut, refresh };
+  return { user, loading, signOut, signOutEverywhere, refresh };
 }
