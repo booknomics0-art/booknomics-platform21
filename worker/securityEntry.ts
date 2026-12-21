@@ -20,6 +20,7 @@ import { handleAdminMediaAiRoute } from "./adminMediaAiRoutes";
 import { handleSitemapDataRoute } from "./sitemapRoutes";
 import { handleSubjectiveMasteryRoute } from "./subjectiveMasteryRoutes";
 import { getPersonalEntitlement, PersonalAuthError, type PersonalEntitlementEnv } from './personalEntitlement';
+import { checkMutationOrigin, requireAdminRouter } from "./sessionSecurity";
 import { blocksLegacyPersonalRouteForSupabase } from './newAuthIsolation';
 
 type D1 = any;
@@ -43,7 +44,7 @@ type Env = {
 };
 
 type SafeUser = { id: string; email: string; display_name: string | null; avatar_url: string | null };
-const SESSION_COOKIE = "bn_session";
+const SESSION_COOKIE = "__Host-bn_session";
 const encoder = new TextEncoder();
 const PREMIUM_FIELDS = ["action_system", "practice_tracker", "reflection_questions", "real_life_example"] as const;
 
@@ -129,6 +130,24 @@ export default {
     if (blocksLegacyPersonalRouteForSupabase(request)) {
       return json({ error: 'This personal feature is not yet connected to your new Supabase account. Your older Cloudflare data has not been changed.' }, { status: 409 });
     }
+
+    // Fix 3 (audit M-02): CSRF Origin/Referer check for cookie-authenticated
+    // mutations on /api/auth/* and /api/admin/*. SameSite=Lax was the only
+    // defence; this is the second layer. Requests with no Origin and no
+    // Referer (server-to-server: Razorpay webhooks, MCP clients, curl) are
+    // allowed — only a request that *claims* a cross-site browser origin
+    // is rejected. GETs and non-auth/admin paths are unaffected.
+    const originRejection = checkMutationOrigin(request);
+    if (originRejection) return originRejection;
+
+    // Fix 3 (audit L-05): router-level admin guard. Every admin handler
+    // already calls its own requireAdmin first, but the routers did not
+    // gate — a future handler added without its own check would be
+    // exposed. This runs once here, for any /api/admin/* request, so the
+    // per-handler check is the second layer. POST /api/admin/access-log
+    // is exempt: it intentionally logs denied/unauthenticated attempts.
+    const adminRejection = await requireAdminRouter(request, env.DB);
+    if (adminRejection) return adminRejection;
 
     const oauthMcp = await handleOAuthMcpRoute(request, env);
     if (oauthMcp) return oauthMcp;
