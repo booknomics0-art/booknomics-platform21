@@ -59,9 +59,9 @@ async function razorpay(env: Env, path: string, method = "GET", payload?: unknow
   return data;
 }
 function sessionToken(req: Request) {
-  const raw = (req.headers.get("cookie") || "").split(";").map((v) => v.trim()).find((v) => v.startsWith("bn_session="));
+  const raw = (req.headers.get("cookie") || "").split(";").map((v) => v.trim()).find((v) => v.startsWith("__Host-bn_session="));
   if (!raw) return null;
-  try { return decodeURIComponent(raw.slice("bn_session=".length)); } catch { return null; }
+  try { return decodeURIComponent(raw.slice("__Host-bn_session=".length)); } catch { return null; }
 }
 async function userFromSession(req: Request, db: D1): Promise<User | null> {
   const token = sessionToken(req);

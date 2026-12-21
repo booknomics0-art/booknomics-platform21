@@ -9,7 +9,7 @@ const json = (data: unknown, status = 200, headers: Record<string, string> = {})
 
 async function signedInUser(request: Request, db: D1): Promise<string | null> {
   const cookie = (request.headers.get("cookie") || "").split(";").map(s => s.trim())
-    .find(s => s.startsWith("bn_session="))?.slice("bn_session=".length);
+    .find(s => s.startsWith("__Host-bn_session="))?.slice("__Host-bn_session=".length);
   if (!cookie) return null;
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(cookie));
   const hashed = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
