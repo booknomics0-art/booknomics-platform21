@@ -137,6 +137,12 @@ export const BookCover = ({ book, size = "md", priority = false }: { book: BookC
       if (isGoogleBooks) {
         return url.replace(/([?&])zoom=\d+/, "$1zoom=1").replace(/([?&])edge=curl/, "$1");
       }
+      // Any other host (notably images.booknomics.com, the R2 covers bucket)
+      // is returned unchanged on purpose: it has no image-resizing support.
+      // Verified Dec 2026 — ?width= is ignored (same 720x1080 file back) and
+      // /cdn-cgi/image/width=…/ returns 404. Do not add resize params here
+      // until resizing is enabled for that host; then this is the one place
+      // to add it, at 2x the displayed width and quality 80–85.
       return url;
     };
     const w1 = size === "lg" ? 360 : size === "sm" ? 180 : 260;
