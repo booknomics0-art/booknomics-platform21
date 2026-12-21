@@ -49,6 +49,7 @@
     {"source":"/assets/(.*)","headers":[{"key":"Cache-Control","value":"public, max-age=31536000, immutable"}]}
   ],
   "redirects": [
+    {"source":"/:path*","has":[{"type":"host","value":"^booknomics\\.com$"}],"destination":"https://www.booknomics.com/:path*","permanent":true},
     {"source":"/book/:slug","destination":"/books/:slug","permanent":true},
     {"source":"/books/aplak-jaishankar-prasad-saransh","destination":"/books/%E0%A4%85%E0%A4%AA%E0%A4%B2%E0%A4%95-%E0%A4%9C%E0%A4%AF%E0%A4%B6%E0%A4%82%E0%A4%95%E0%A4%B0-%E0%A4%AA%E0%A5%8D%E0%A4%B0%E0%A4%B8%E0%A4%BE%E0%A4%A6-saransh","permanent":true},
     {"source":"/books/death-s-end-the-three-body-problem-series-book-3--summary","destination":"/books/deaths-end-cixin-liu-summary","permanent":true},
