@@ -30,6 +30,16 @@ export const AUTH_RATE_LIMITS = {
   signupIp: 10,
   signupEmail: 5,
   googleStartIp: 10,
+  // Fix 1: verification / reset endpoints. Same 60-second window.
+  // verify + reset are token-guessing vectors, so they get an IP bucket;
+  // forgot + resend also get a per-email bucket so one address cannot be
+  // spammed with emails (the response is generic either way).
+  verifyIp: 10,
+  forgotIp: 10,
+  forgotEmail: 5,
+  resetIp: 10,
+  resendIp: 10,
+  resendEmail: 5,
 } as const;
 
 const encoder = new TextEncoder();
@@ -40,12 +50,15 @@ async function sha256Hex(value: string): Promise<string> {
 }
 
 /** Opaque counter key for one IP address. The raw IP stays in the key so a blocked IP is visible in ops. */
-export function authIpKey(scope: "login" | "signup" | "google-start", ip: string): string {
+export function authIpKey(
+  scope: "login" | "signup" | "google-start" | "verify" | "forgot" | "reset" | "resend",
+  ip: string,
+): string {
   return `auth:${scope}:ip:${ip}`;
 }
 
 /** Opaque counter key for one email address. The email is SHA-256 hashed — it is never stored in plaintext. */
-export async function authEmailKey(scope: "login" | "signup", email: string): Promise<string> {
+export async function authEmailKey(scope: "login" | "signup" | "forgot" | "resend", email: string): Promise<string> {
   return `auth:${scope}:email:${await sha256Hex(email.trim().toLowerCase())}`;
 }
 

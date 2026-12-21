@@ -21,6 +21,12 @@ const Auth = () => {
   const [name, setName] = useState("");
   const [loading, setLoading] = useState(false);
   const [previewBackendMissing, setPreviewBackendMissing] = useState(false);
+  // Fix 1: email verification + password reset (Cloudflare auth only).
+  const [forgotMode, setForgotMode] = useState(false);
+  const [resetToken, setResetToken] = useState<string | null>(null);
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetConfirm, setResetConfirm] = useState("");
+  const [needsVerificationEmail, setNeedsVerificationEmail] = useState<string | null>(null);
 
   const rawNext = params.get("next") ?? "";
   const next = safeRedirectPath(rawNext);
@@ -81,6 +87,37 @@ const Auth = () => {
     };
   }, [afterAuth, navigate]);
 
+  // Fix 1: handle the links emailed by the Worker. ?verify_token= posts
+  // to /api/auth/verify-email (the Worker sets the session cookie on
+  // success); ?reset_token= opens the reset-password form below.
+  // Supabase auth is untouched — this runs only on the Cloudflare path.
+  useEffect(() => {
+    if (isPersonalSupabaseEnabled) return;
+    const verifyToken = params.get("verify_token");
+    const reset = params.get("reset_token");
+    if (reset) {
+      setResetToken(reset);
+      return;
+    }
+    if (!verifyToken) return;
+    (async () => {
+      try {
+        const response = await apiRawFetch("/api/auth/verify-email", {
+          method: "POST",
+          body: JSON.stringify({ token: verifyToken }),
+        });
+        if (!response.ok) throw new Error("Verification link is invalid or expired.");
+        toast.success("Email verified — welcome!");
+        navigate(afterAuth, { replace: true });
+      } catch {
+        toast.error("Verification link is invalid or expired. Use 'Resend verification email' below to get a new one.");
+      }
+    })();
+    // Runs once on mount for the token in the URL; params/afterAuth are
+    // stable for the lifetime of this page load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     if (previewBackendMissing && !isPersonalSupabaseEnabled) return;
@@ -116,11 +153,19 @@ const Auth = () => {
         return;
       }
       if (mode === "signup") {
-        await apiFetch<{ user: Omit<CloudflareUser, "user_metadata"> }>("/api/auth/signup", {
+        // Fix 1: signup no longer returns a session — the account is
+        // unverified until the emailed link is clicked. Do not navigate:
+        // the session check would bounce the user straight back here.
+        const result = await apiFetch<{ user: Omit<CloudflareUser, "user_metadata">; emailVerified?: boolean; message?: string }>("/api/auth/signup", {
           method: "POST",
           body: JSON.stringify({ email, password, name }),
         });
         trackSignup("email");
+        if (result.emailVerified === false) {
+          toast.success(result.message || "Check your inbox to verify your email, then sign in.");
+          setMode("signin");
+          return;
+        }
         toast.success("Account created successfully");
       } else {
         await apiFetch<{ user: Omit<CloudflareUser, "user_metadata"> }>("/api/auth/login", {
@@ -133,7 +178,75 @@ const Auth = () => {
       await recordReferralIfPending();
       navigate(afterAuth, { replace: true });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Authentication failed");
+      const message = error instanceof Error ? error.message : "Authentication failed";
+      // Fix 1: the Worker returns 403 "Please verify your email address
+      // before signing in." for unverified accounts — offer the resend
+      // link instead of leaving the user stuck.
+      if (message.toLowerCase().includes("verify your email")) setNeedsVerificationEmail(email);
+      toast.error(message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleForgotPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      await apiFetch("/api/auth/forgot-password", {
+        method: "POST",
+        body: JSON.stringify({ email }),
+      });
+      toast.success("If an account exists for that email, a password reset link has been sent.");
+      setForgotMode(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not send the reset link");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetToken) return;
+    if (resetPassword.length < 8) {
+      toast.error("Password must be at least 8 characters");
+      return;
+    }
+    if (resetPassword !== resetConfirm) {
+      toast.error("Passwords do not match");
+      return;
+    }
+    setLoading(true);
+    try {
+      await apiFetch("/api/auth/reset-password", {
+        method: "POST",
+        body: JSON.stringify({ token: resetToken, password: resetPassword }),
+      });
+      toast.success("Password reset. Please sign in with your new password.");
+      setResetToken(null);
+      setResetPassword("");
+      setResetConfirm("");
+      setMode("signin");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Reset link is invalid or expired");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (!needsVerificationEmail) return;
+    setLoading(true);
+    try {
+      await apiFetch("/api/auth/resend-verification", {
+        method: "POST",
+        body: JSON.stringify({ email: needsVerificationEmail }),
+      });
+      toast.success("If an account exists for that email and it is not verified yet, a new verification link has been sent.");
+      setNeedsVerificationEmail(null);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not resend the verification email");
     } finally {
       setLoading(false);
     }
@@ -204,6 +317,38 @@ const Auth = () => {
           </Button>
           <div className="my-6 flex items-center gap-3 text-xs text-muted-foreground"><div className="h-px flex-1 bg-border" />OR<div className="h-px flex-1 bg-border" /></div>
 
+          {resetToken && (
+            <form onSubmit={handleResetPassword} className="space-y-4">
+              <p className="text-sm text-muted-foreground">Choose a new password for your account.</p>
+              <div>
+                <Label htmlFor="reset-password">New password</Label>
+                <Input id="reset-password" type="password" autoComplete="new-password" value={resetPassword} onChange={e => setResetPassword(e.target.value)} required minLength={8} className="mt-1.5" />
+              </div>
+              <div>
+                <Label htmlFor="reset-confirm">Confirm new password</Label>
+                <Input id="reset-confirm" type="password" autoComplete="new-password" value={resetConfirm} onChange={e => setResetConfirm(e.target.value)} required minLength={8} className="mt-1.5" />
+              </div>
+              <Button type="submit" disabled={loading} className="w-full bg-gold text-primary-foreground hover:opacity-90 rounded-full" size="lg">
+                {loading ? "Please wait…" : "Reset password"}
+              </Button>
+            </form>
+          )}
+          {forgotMode && !resetToken && (
+            <form onSubmit={handleForgotPassword} className="space-y-4">
+              <p className="text-sm text-muted-foreground">Enter your email and we will send a password reset link if an account exists for it.</p>
+              <div>
+                <Label htmlFor="forgot-email">Email</Label>
+                <Input id="forgot-email" type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} required className="mt-1.5" />
+              </div>
+              <Button type="submit" disabled={loading} className="w-full bg-gold text-primary-foreground hover:opacity-90 rounded-full" size="lg">
+                {loading ? "Please wait…" : "Send reset link"}
+              </Button>
+              <p className="text-center text-sm text-muted-foreground">
+                <button type="button" onClick={() => setForgotMode(false)} className="text-primary font-medium hover:underline">Back to sign in</button>
+              </p>
+            </form>
+          )}
+          {!resetToken && !forgotMode && (
           <form onSubmit={handleEmail} className="space-y-4">
             {mode === "signup" && (
               <div>
@@ -223,6 +368,19 @@ const Auth = () => {
               {loading ? "Please wait…" : mode === "signin" ? "Sign in" : "Create account"}
             </Button>
           </form>
+          )}
+
+          {mode === "signin" && !isPersonalSupabaseEnabled && !resetToken && !forgotMode && (
+            <p className="text-center text-sm mt-4">
+              <button onClick={() => setForgotMode(true)} className="text-primary font-medium hover:underline">Forgot password?</button>
+            </p>
+          )}
+          {needsVerificationEmail && !resetToken && (
+            <p className="text-center text-sm text-muted-foreground mt-4">
+              Didn&apos;t get the verification email?{" "}
+              <button onClick={handleResendVerification} disabled={loading} className="text-primary font-medium hover:underline">Resend verification email</button>
+            </p>
+          )}
 
           {mode === "signin" && !isPersonalSupabaseEnabled && (
             <p className="text-center text-sm text-muted-foreground mt-6">

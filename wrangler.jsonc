@@ -40,7 +40,8 @@
   },
   "vars": {
     "BOOKNOMICS_ENV": "production",
-    "AUTH_SUPABASE_URL": "https://otmjrtigeiuzktunodmb.supabase.co"
+    "AUTH_SUPABASE_URL": "https://otmjrtigeiuzktunodmb.supabase.co",
+    "EMAIL_FROM": "Booknomics <noreply@booknomics.com>"
   },
   "d1_databases": [
     {
@@ -62,7 +63,8 @@
   "previews": {
     "vars": {
       "BOOKNOMICS_ENV": "preview",
-      "AUTH_SUPABASE_URL": "https://otmjrtigeiuzktunodmb.supabase.co"
+      "AUTH_SUPABASE_URL": "https://otmjrtigeiuzktunodmb.supabase.co",
+      "EMAIL_FROM": "Booknomics <noreply@booknomics.com>"
     },
     "d1_databases": [
       {
@@ -80,6 +82,16 @@
         "binding": "BOOK_ASSETS",
         "bucket_name": "booknomics-assets"
       }
+    ],
+    "send_email": [
+      {
+        "name": "EMAIL"
+      }
     ]
-  }
+  },
+  "send_email": [
+    {
+      "name": "EMAIL"
+    }
+  ]
 }
