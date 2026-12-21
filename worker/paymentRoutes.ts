@@ -9,7 +9,7 @@ type Env = {
 type SafeUser = { id: string; email: string };
 type Plan = "weekly" | "monthly" | "quarterly";
 
-const SESSION_COOKIE = "bn_session";
+const SESSION_COOKIE = "__Host-bn_session";
 const encoder = new TextEncoder();
 const PLANS: Record<Plan, { amount: number; days: number }> = {
   weekly: { amount: 1900, days: 7 },
