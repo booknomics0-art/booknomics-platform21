@@ -19,6 +19,11 @@ import { handleRecurringBillingRoute } from "../worker/recurringBillingRoutes";
 const MIGRATIONS = [
   "../cloudflare/migrations/0001_core.sql",
   "../cloudflare/migrations/0008_razorpay_recurring.sql",
+  // 0010: the billing rate limiter (audit F-03) debits the shared
+  // auth_rate_limits counter table before dispatching subscribe/confirm/
+  // manage, so the table must exist in the shim even though the tests
+  // below never hit the limit itself.
+  "../cloudflare/migrations/0010_auth_rate_limits.sql",
 ];
 
 function createDb() {

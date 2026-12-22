@@ -42,7 +42,12 @@ type Env = {
 
 const OAUTH_COOKIE = "bn_oauth_state";
 const encoder = new TextEncoder();
-const PASSWORD_ITERATIONS = 200_000;
+// Workers runtime cap: crypto.subtle.deriveBits() (PBKDF2) rejects iteration
+// counts above 100,000 with NotSupportedError ("Pbkdf2 failed: iteration
+// counts above 100000 are not supported"). 200,000 made every email signup
+// throw before the users INSERT (live 500 / error 1101, 2026-12-22). 100,000
+// is the highest count the runtime allows.
+const PASSWORD_ITERATIONS = 100_000;
 
 const json = (data: unknown, init: ResponseInit = {}) =>
   new Response(JSON.stringify(data), {
@@ -141,7 +146,11 @@ async function verifyPassword(password: string, stored: string | null) {
   const [scheme, iterationsRaw, saltRaw, hashRaw] = stored.split("$");
   if (scheme !== "pbkdf2_sha256" || !iterationsRaw || !saltRaw || !hashRaw) return false;
   const iterations = Number(iterationsRaw);
-  if (!Number.isFinite(iterations) || iterations < 100_000 || iterations > 1_000_000) return false;
+  // Reject counts the Workers runtime cannot derive: deriveBits() throws
+  // NotSupportedError above 100,000 iterations, which would surface as a
+  // 500 (error 1101) instead of a 401. No production hash uses more than
+  // 100,000 (hashPassword only ever writes PASSWORD_ITERATIONS).
+  if (!Number.isFinite(iterations) || iterations < 100_000 || iterations > 100_000) return false;
   const salt = base64UrlToBytes(saltRaw);
   const expected = base64UrlToBytes(hashRaw);
   const actual = await derivePassword(password, salt, iterations);
