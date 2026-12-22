@@ -71,8 +71,8 @@ function makeRequest(path: string, init: RequestInit = {}) {
 
 function hashPasswordForTest(password: string) {
   const salt = randomBytes(16);
-  const hash = pbkdf2Sync(password, salt, 200_000, 32, "sha256");
-  return `pbkdf2_sha256$200000$${salt.toString("base64url")}$${hash.toString("base64url")}`;
+  const hash = pbkdf2Sync(password, salt, 100_000, 32, "sha256");
+  return `pbkdf2_sha256$100000$${salt.toString("base64url")}$${hash.toString("base64url")}`;
 }
 
 async function seedVerifiedUser(db: ReturnType<typeof createDb>, email = "user@example.com") {

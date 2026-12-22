@@ -22,6 +22,23 @@ import { handleSubjectiveMasteryRoute } from "./subjectiveMasteryRoutes";
 import { getPersonalEntitlement, PersonalAuthError, type PersonalEntitlementEnv } from './personalEntitlement';
 import { checkMutationOrigin, requireAdminRouter } from "./sessionSecurity";
 import { blocksLegacyPersonalRouteForSupabase } from './newAuthIsolation';
+import {
+  ANON_WRITE_IP_LIMIT,
+  ANON_WRITE_WINDOW_SECONDS,
+  PERSONAL_WRITE_USER_LIMIT,
+  PUBLIC_READ_IP_LIMIT,
+  PUBLIC_READ_WINDOW_SECONDS,
+  SOCIAL_WRITE_USER_LIMIT,
+  WRITE_WINDOW_SECONDS,
+  anonWriteIpKey,
+  checkRateLimit,
+  clientIp,
+  isPublicRead,
+  personalWriteUserKey,
+  readIpKey,
+  socialWriteUserKey,
+  writeBucketFor,
+} from "./rateLimit";
 
 type D1 = any;
 type Env = {
@@ -78,6 +95,49 @@ async function currentUser(request: Request, db: D1): Promise<SafeUser | null> {
      WHERE s.token_hash = ? AND datetime(s.expires_at) > datetime('now') LIMIT 1`,
   ).bind(tokenHash).first();
   return row ? row as SafeUser : null;
+}
+
+// Rate limits (audit F-02/F-04/F-05, 2026-12-22): light per-IP limit on
+// public reads, modest per-user limits on social/personal writes, per-IP
+// on the two anonymous writes. Called once in fetch(), after the Origin
+// check and the admin guard (both cheap, no D1) and before any handler, so
+// a limited request costs exactly one D1 upsert. Returns a 429 response
+// when the request is over its limit, otherwise null. Auth routes keep
+// their own limiter (Fix 2), billing its own in recurringBillingRoutes,
+// admin/AI/mastery/book-requests theirs, and the Razorpay webhook is never
+// limited. If D1 is unavailable the check is skipped — the handlers 503
+// anyway. See worker/rateLimit.ts for the paths, limits and rationale.
+async function checkApiRateLimit(request: Request, env: Env): Promise<Response | null> {
+  if (!env.DB) return null;
+  const tooMany = (retryAfterSeconds: number) =>
+    json({ error: "Too many requests. Try again later." }, { status: 429, headers: { "retry-after": String(retryAfterSeconds) } });
+
+  if (isPublicRead(request)) {
+    const limited = await checkRateLimit(env.DB, readIpKey(clientIp(request)), PUBLIC_READ_IP_LIMIT, PUBLIC_READ_WINDOW_SECONDS);
+    if (!limited.allowed) return tooMany(limited.retryAfterSeconds);
+    return null;
+  }
+
+  const bucket = writeBucketFor(request);
+  if (!bucket) return null;
+  if (bucket === "anon") {
+    const action = new URL(request.url).pathname === "/api/affiliate-click" ? "affiliate-click" as const : "access-log" as const;
+    const limited = await checkRateLimit(env.DB, anonWriteIpKey(action, clientIp(request)), ANON_WRITE_IP_LIMIT, ANON_WRITE_WINDOW_SECONDS);
+    if (!limited.allowed) return tooMany(limited.retryAfterSeconds);
+    return null;
+  }
+
+  // User-keyed writes: a request with no session is not limited here —
+  // the handler returns 401 before doing any work, so logged-out spam
+  // costs almost nothing (currentUser returns null without a cookie,
+  // before any query).
+  const user = await currentUser(request, env.DB);
+  if (!user) return null;
+  const key = bucket === "social" ? socialWriteUserKey(user.id) : personalWriteUserKey(user.id);
+  const limit = bucket === "social" ? SOCIAL_WRITE_USER_LIMIT : PERSONAL_WRITE_USER_LIMIT;
+  const limited = await checkRateLimit(env.DB, key, limit, WRITE_WINDOW_SECONDS);
+  if (!limited.allowed) return tooMany(limited.retryAfterSeconds);
+  return null;
 }
 
 async function premiumSummary(request: Request, env: Env, bookId: string) {
@@ -148,6 +208,9 @@ export default {
     // is exempt: it intentionally logs denied/unauthenticated attempts.
     const adminRejection = await requireAdminRouter(request, env.DB);
     if (adminRejection) return adminRejection;
+
+    const rateLimited = await checkApiRateLimit(request, env);
+    if (rateLimited) return rateLimited;
 
     const oauthMcp = await handleOAuthMcpRoute(request, env);
     if (oauthMcp) return oauthMcp;

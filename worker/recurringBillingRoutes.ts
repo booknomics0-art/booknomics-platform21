@@ -1,4 +1,7 @@
 // Cloudflare Workers + D1 implementation. No Supabase billing dependency.
+import { handleSubscriptionRoute } from "./subscriptionRoute";
+import { createHmac } from "node:crypto";
+import { BILLING_USER_LIMIT, BILLING_WINDOW_SECONDS, billingUserKey, checkRateLimit } from "./rateLimit";
 type D1 = any;
 type Env = {
   DB?: D1;
@@ -28,8 +31,8 @@ const CYCLES: Record<PaidPlan, number> = { weekly: 52, monthly: 12 };
 // 2026-11-07 still blocking on 2026-12-22, over a month later). 48h is
 // deliberately generous.
 const STALE_PENDING_SUBSCRIPTION_HOURS = 48;
-const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
-  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+const json = (data: unknown, status = 200, extraHeaders: Record<string, string> = {}) => new Response(JSON.stringify(data), {
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extraHeaders },
 });
 const text = (message: string, status = 200) => new Response(message, { status, headers: { "cache-control": "no-store" } });
 const validId = (id: unknown, prefix: string): id is string =>
@@ -270,6 +273,17 @@ export async function handleRecurringBillingRoute(req: Request, env: Env): Promi
   if (!checkOrigin(req)) return json({ error: "Invalid request origin" },403);
   const user = await userFromSession(req,env.DB);
   if (!user) return json({ error: "Sign in required" },401);
+  // Per-user rate limit (audit F-03, 2026-12-22): each of subscribe /
+  // confirm / manage hits Razorpay, and an unthrottled loop could create
+  // orphaned provider subscriptions. 10/hour is generous for a real buyer
+  // (a normal purchase is 1-3 calls) and mirrors the retired one-time
+  // order route's per-user limit. NOT applied to `subscription` (a plain
+  // read — the account page polls it) or to the webhook (HMAC gated,
+  // provider-driven; a dropped event is a billing bug, not spam).
+  if (suffix === "subscribe" || suffix === "confirm" || suffix === "manage") {
+    const limited = await checkRateLimit(env.DB, billingUserKey(suffix, user.id), BILLING_USER_LIMIT, BILLING_WINDOW_SECONDS);
+    if (!limited.allowed) return json({ error: "Too many billing attempts. Try again later." }, 429, { "retry-after": String(limited.retryAfterSeconds) });
+  }
   try {
     if (suffix === "subscription") return json({ subscriptions: await ownSubscriptions(env.DB,user.id) });
     if (suffix === "subscribe") return await createSubscription(req,env,user);

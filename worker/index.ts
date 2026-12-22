@@ -318,6 +318,29 @@ async function serveR2(request: Request, bucket: R2, key: string) {
   return new Response(object.body, { headers });
 }
 
+/** Build a LIKE pattern for /api/books search that D1 will accept.
+ *
+ * D1 rejects LIKE/GLOB patterns longer than 50 bytes ("LIKE or GLOB
+ * pattern too complex: SQLITE_ERROR") — live 2026-12-22, a 49-char query
+ * (pattern 51 bytes) 500ed on real user slugs while 48 chars (50 bytes)
+ * worked. So the pattern is capped at 48 bytes (2 for the surrounding %
+ * + 46 of query), truncated by UTF-8 bytes rather than characters, so a
+ * multi-byte query can never push the pattern over the cap. LIKE wildcards
+ * in the query are escaped so they match literally. */
+function buildSearchLikePattern(query: string): string {
+  const escaped = query.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
+  const maxQueryBytes = 46;
+  let bytes = 0;
+  let end = 0;
+  for (const ch of escaped) {
+    const charBytes = encoder.encode(ch).length;
+    if (bytes + charBytes > maxQueryBytes) break;
+    bytes += charBytes;
+    end += ch.length;
+  }
+  return `%${escaped.slice(0, end)}%`;
+}
+
 async function handleApi(request: Request, env: Env) {
   const url = new URL(request.url);
 
@@ -387,8 +410,14 @@ async function handleApi(request: Request, env: Env) {
   }
 
   if (url.pathname === "/api/books" && request.method === "GET") {
-    const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 24), 1), 100);
-    const offset = Math.max(Number(url.searchParams.get("offset") || 0), 0);
+    // limit/offset must survive non-numeric input: Number("abc") is NaN,
+    // and NaN bound to D1 throws SQLITE_MISMATCH ("datatype mismatch"),
+    // which was 500ing the search page (live ray a6dc8800b9c990ae,
+    // 2026-12-22). Same Number.isFinite guard as catalogRoutes.ts.
+    const requestedLimit = Number(url.searchParams.get("limit") || 24);
+    const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(Math.floor(requestedLimit), 1), 100) : 24;
+    const requestedOffset = Number(url.searchParams.get("offset") || 0);
+    const offset = Number.isFinite(requestedOffset) ? Math.max(Math.floor(requestedOffset), 0) : 0;
     const language = url.searchParams.get("language")?.trim();
     const category = url.searchParams.get("category")?.trim();
     const query = url.searchParams.get("q")?.trim().slice(0, 80);
@@ -405,8 +434,16 @@ async function handleApi(request: Request, env: Env) {
       params.push(category);
     }
     if (query) {
-      where += " AND (title LIKE ? OR author LIKE ? OR category LIKE ? OR slug LIKE ? OR seo_slug LIKE ?)";
-      const like = `%${query}%`;
+      // D1 caps LIKE/GLOB patterns at 50 bytes — a pattern of 51 bytes
+      // throws "LIKE or GLOB pattern too complex: SQLITE_ERROR" and 500s.
+      // Live 2026-12-22: q of 48 chars (pattern 50 bytes) worked, 49 chars
+      // (pattern 51 bytes) 500ed on real user slugs. Truncate by UTF-8
+      // bytes so `%…%` stays <= 48 bytes even for multi-byte text, and
+      // escape LIKE wildcards so %/_ in the query match literally
+      // (same ESCAPE '\' pattern as the admin search in adminRoutes.ts).
+      where +=
+        " AND (title LIKE ? ESCAPE '\\' OR author LIKE ? ESCAPE '\\' OR category LIKE ? ESCAPE '\\' OR slug LIKE ? ESCAPE '\\' OR seo_slug LIKE ? ESCAPE '\\')";
+      const like = buildSearchLikePattern(query);
       params.push(like, like, like, like, like);
     }
 
