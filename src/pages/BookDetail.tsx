@@ -38,6 +38,7 @@ const ReadingView = lazy(() => import("@/components/ReadingView"));
 import { Headphones } from "lucide-react";
 import { BookMindmapSection } from "@/components/BookMindmapSection";
 import { BookFAQ, buildBookFaqs } from "@/components/BookFAQ";
+import { extractBookFaqs, stripFaqSection } from "@/lib/bookFaq";
 import { BookShareBar } from "@/components/BookShareBar";
 import { useTier } from "@/hooks/useTier";
 import { PaywallOverlay } from "@/components/PaywallOverlay";
@@ -533,15 +534,35 @@ const BookDetail = () => {
       }
     : undefined;
 
-  // FAQs remain visible for readers; search engines no longer depend on FAQ rich-result markup.
-  const faqs = buildBookFaqs({
-    title: book.title,
-    author: book.author,
-    category: book.category,
-    readingTime: readMins,
-    isHindi: isHi,
-    tagline: book.tagline,
-  });
+  // Book-specific FAQs (AEO/GEO fix packs) are appended to the END of the
+  // overview field. Prefer them over the generic template FAQs; the template
+  // list stays as the fallback for books without pack FAQs. FAQPage schema is
+  // emitted for AI answer engines (Google no longer shows FAQ rich results
+  // for most sites, but machines still read the structured data).
+  const bookFaqs = extractBookFaqs(book.overview);
+  const faqs = bookFaqs.length
+    ? bookFaqs
+    : buildBookFaqs({
+        title: book.title,
+        author: book.author,
+        category: book.category,
+        readingTime: readMins,
+        isHindi: isHi,
+        tagline: book.tagline,
+      });
+  const faqLd = bookFaqs.length
+    ? {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "@id": `${canonical}#faq`,
+        inLanguage: isHi ? "hi" : "en",
+        mainEntity: bookFaqs.map((f) => ({
+          "@type": "Question",
+          name: f.q,
+          acceptedAnswer: { "@type": "Answer", text: stripMarkdown(f.a) },
+        })),
+      }
+    : null;
 
 
   return (
@@ -554,7 +575,7 @@ const BookDetail = () => {
         lang={isHi ? "hi" : "en"}
         ogImage={ogImg}
         alternates={hreflangAlternates}
-        jsonLd={[articleLd, bookLd, breadcrumbLd]}
+        jsonLd={[articleLd, bookLd, breadcrumbLd, ...(faqLd ? [faqLd] : [])]}
         noindex={bookAny.status === "published_noindex" || isFix5NoindexOverride(canonicalSlug)}
       />
       {book.cover_url && (
@@ -705,7 +726,9 @@ const BookDetail = () => {
                   : "";
 
                 const sections = [
-                  { label: labels[0], text: src.overview },
+                  // Strip the trailing FAQ section out of the overview: it
+                  // renders once in the <BookFAQ> accordion below, not twice.
+                  { label: labels[0], text: stripFaqSection(src.overview) },
                   { label: takeaways.length === 5 ? labels[1] : (readerIsHi ? `${takeaways.length} मुख्य सीख` : `${takeaways.length} key takeaways`), text: takeawayMarkdown },
                   { label: labels[2], text: src.deep_summary || derivedSummary },
                   { label: labels[3], text: effectiveKeyIdeas },

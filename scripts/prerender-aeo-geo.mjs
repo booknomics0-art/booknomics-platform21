@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { cloudflarePrerender, fetchCloudflarePrerenderBooks } from "./lib/cloudflare-prerender-catalog.mjs";
+import { extractBookFaqs } from "./lib/book-faq.mjs";
 
 const DIST = resolve("dist");
 const INDEX = resolve(DIST, "index.html");
@@ -226,7 +227,16 @@ for (const book of liveHindi) {
   const breadcrumbId = `${canonical}#breadcrumb`;
   const keywords = Array.isArray(book.seo_keywords) ? book.seo_keywords.filter(Boolean).slice(0, 12) : [];
   const wordCount = stripMarkdown([book.overview, book.key_ideas, book.deep_analysis, book.daily_application].filter(Boolean).join(" ")).split(/\s+/).filter(Boolean).length;
-  const faqEntries = [
+  // Book-specific FAQs (AEO/GEO fix packs) are appended to the END of the
+  // overview field. Prefer them over the template questions below; the
+  // template list stays as the fallback for books without pack FAQs.
+  // (prerender-all-books.mjs renders the same book-specific FAQs for every
+  // book; this script overwrites Hindi pages afterwards, so it must prefer
+  // them too or the Hindi snapshot would downgrade back to template FAQs.)
+  const bookFaqs = extractBookFaqs(book.overview || "");
+  const faqEntries = bookFaqs.length
+    ? bookFaqs.map((f) => ({ question: f.q, answer: f.a }))
+    : [
     book.author ? { question: `${book.title} के लेखक कौन हैं?`, answer: `${book.title} के लेखक ${book.author} हैं। Booknomics का यह पृष्ठ ${book.title} का स्वतंत्र हिंदी अध्ययन-सारांश है।` } : null,
     directAnswer ? { question: `${book.title} का संक्षिप्त सारांश क्या है?`, answer: directAnswer } : null,
     takeaways.length ? { question: `${book.title} की मुख्य बातें क्या हैं?`, answer: takeaways.slice(0, 3).join(" ") } : null,
