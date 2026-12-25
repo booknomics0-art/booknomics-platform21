@@ -51,6 +51,17 @@ Allow: /
 User-agent: ClaudeBot
 Allow: /
 
+# Meta AI crawlers (Meta-ExternalAgent for AI training/answers, Meta-ExternalFetcher for link previews and fetches).
+User-agent: Meta-ExternalAgent
+Allow: /
+
+User-agent: Meta-ExternalFetcher
+Allow: /
+
+# Apple Intelligence crawler.
+User-agent: Applebot-Extended
+Allow: /
+
 # Low-value SEO/scraping crawlers remain blocked to protect crawl resources.
 User-agent: AhrefsBot
 Disallow: /
