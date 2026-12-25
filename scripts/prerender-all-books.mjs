@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { cloudflarePrerender, fetchCloudflarePrerenderBooks } from "./lib/cloudflare-prerender-catalog.mjs";
+import { extractBookFaqs, stripFaqSection } from "./lib/book-faq.mjs";
 
 // TEMPORARY Fix 5 noindex override (sample-first, 3 pages only). The database
 // status stays "published" (no DB write access; the Admin UI cannot demote a
@@ -215,13 +216,37 @@ async function apiWithRetry(path) {
   throw lastError;
 }
 
-function articleBody(book) {
+// FAQPage node for the JSON-LD graph. Exported so a smoke script can import
+// it without running the whole catalogue build.
+export function faqPageNode(faqs, canonical, lang) {
+  if (!faqs?.length) return null;
+  return {
+    "@type": "FAQPage",
+    "@id": `${canonical}#faq`,
+    inLanguage: lang,
+    mainEntity: faqs.map((f) => ({
+      "@type": "Question",
+      name: f.q,
+      acceptedAnswer: { "@type": "Answer", text: f.a },
+    })),
+  };
+}
+
+export function articleBody(book) {
   const isHi = book.language === "hi";
   const lang = isHi ? "hi" : "en";
   const overviewRaw = String(book.overview || book.tagline || "").trim();
+  // Book-specific FAQs (AEO/GEO fix packs) are appended to the END of the
+  // overview field. The overview section below is capped at 2,200 chars, so
+  // a trailing FAQ section would never reach server HTML on its own — parse
+  // it out, keep it out of the capped overview, and render it as its own
+  // section with FAQPage schema instead.
+  const bookFaqs = extractBookFaqs(overviewRaw);
+  const overviewWithoutFaq = stripFaqSection(overviewRaw);
   const deepSummaryRaw = stripSharedPrefix(overviewRaw, String(book.deep_summary || "").trim());
   const sections = [
-    overviewRaw ? `<section><h2>${isHi ? "सारांश" : `${esc(book.title)} summary`}</h2>${richSection(overviewRaw, 2200)}</section>` : "",
+    overviewWithoutFaq ? `<section><h2>${isHi ? "सारांश" : `${esc(book.title)} summary`}</h2>${richSection(overviewWithoutFaq, 2200)}</section>` : "",
+    bookFaqs.length ? `<section><h2>${isHi ? "अक्सर पूछे जाने वाले प्रश्न" : "Frequently asked questions"}</h2>${bookFaqs.map((f) => `<h3>${esc(f.q)}</h3><p>${esc(f.a)}</p>`).join("")}</section>` : "",
     deepSummaryRaw ? `<section><h2>${isHi ? "विस्तृत सारांश" : "Detailed summary"}</h2>${richSection(deepSummaryRaw, 20000)}</section>` : "",
     book.key_ideas ? `<section><h2>${isHi ? "मुख्य विचार" : "Key ideas"}</h2>${richSection(book.key_ideas, 3000)}</section>` : "",
     book.deep_analysis ? `<section><h2>${isHi ? "गहरा विश्लेषण" : "Deep analysis"}</h2>${richSection(book.deep_analysis, 20000)}</section>` : "",
@@ -230,6 +255,7 @@ function articleBody(book) {
   const hub = isHi ? "/hindi" : "/english";
   return {
     lang,
+    faqs: bookFaqs,
     root: `<main lang="${lang}" style="font-family:system-ui,-apple-system,sans-serif;max-width:1040px;margin:0 auto;padding:32px 20px;line-height:1.68"><nav aria-label="Breadcrumb"><a href="/">Home</a> › <a href="${hub}">${isHi ? "हिंदी" : "English"}</a> › ${esc(book.title)}</nav><article><header><p>${esc(book.category || "Book summary")}</p><h1>${esc(book.title)}</h1><p>${isHi ? "लेखक" : "by"} ${esc(book.author || "Unknown author")}</p></header>${sections.join("")}<section><h2>${isHi ? "और पढ़ें" : "Continue exploring"}</h2><p><a href="${hub}">${isHi ? "और हिंदी पुस्तकें" : "More English books"}</a> · <a href="/browse">Browse library</a></p></section></article></main>`,
   };
 }
@@ -299,15 +325,17 @@ async function main() {
     const canonical=`${BASE}/books/${encodeURI(slug)}`;
     const title=book.meta_title||(isHi?`${book.title} का सारांश — ${book.author} | Booknomics`:`${book.title} Summary — Key Ideas & Analysis | Booknomics`);
     const description=book.meta_description||clamp(`${book.title} by ${book.author}. ${book.overview||book.tagline||"Key ideas, analysis and practical lessons."}`,180);
-    const { root } = articleBody(book);
+    const { root, faqs: bookFaqs } = articleBody(book);
     totalBodyChars += root.length;
     const lang=book.language==="hi"?"hi":"en";
     const publishedAt=book.created_at ? new Date(book.created_at).toISOString() : null;
     const organization={"@type":"Organization","@id":ORG_ID,name:"Booknomics",url:`${BASE}/`,logo:{"@type":"ImageObject",url:ORG_LOGO}};
+    const faqNode = faqPageNode(bookFaqs, canonical, lang);
     const graph=[
       organization,
       {"@type":"Book","@id":`${canonical}#book`,name:book.title,author:{"@type":"Person",name:book.author||"Unknown"},inLanguage:lang,genre:book.category||undefined,image:absImage,...(book.year?{datePublished:String(book.year)}:{})},
       {"@type":"Article","@id":`${canonical}#article`,headline:title,description,inLanguage:lang,mainEntityOfPage:{"@type":"WebPage","@id":canonical},publisher:{"@id":ORG_ID},author:{"@id":ORG_ID},about:{"@id":`${canonical}#book`},image:[absImage],...(publishedAt?{datePublished:publishedAt}:{})},
+      ...(faqNode ? [faqNode] : []),
     ];
     const jsonLd={"@context":"https://schema.org","@graph":graph};
     const isFix5Noindex=FIX5_NOINDEX_OVERRIDES.has(slug);
